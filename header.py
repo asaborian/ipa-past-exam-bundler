@@ -132,12 +132,14 @@ def _normalize_rotation(page) -> tuple[float, float]:
     width, height = float(page.mediabox.width), float(page.mediabox.height)
     rot = int(page.rotation or 0) % 360
     if rot == 90:
-        page.add_transformation(Transformation().rotate(90).translate(height, 0))
+        # /Rotate 90 (時計回り) を畳み込むには -90° の変換が必要
+        page.add_transformation(Transformation().rotate(-90).translate(0, width))
         width, height = height, width
     elif rot == 180:
         page.add_transformation(Transformation().rotate(180).translate(width, height))
     elif rot == 270:
-        page.add_transformation(Transformation().rotate(-90).translate(0, width))
+        # /Rotate 270 は +90° の変換で正しい向きになる
+        page.add_transformation(Transformation().rotate(90).translate(height, 0))
         width, height = height, width
     if rot:
         page.rotation = 0

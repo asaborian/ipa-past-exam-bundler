@@ -32,7 +32,7 @@ from outputs import (
     safe_filename,
     write_report,
 )
-from page_locator import locate_question
+from locator import locate_question
 
 
 def build_record_pdf(

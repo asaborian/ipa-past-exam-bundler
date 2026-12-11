@@ -42,7 +42,9 @@ OCR テキストは PDF 内容ハッシュで `cache/ocr/{hash}.json` にキャ�
 - `bundler.py` … CLI・レコード処理のオーケストレーション・入力読み込み
 - `ipa_site.py` … 年度表記の解釈と年度ページのPDFリンク解析
 - `fetcher.py` … キャッシュ付きHTTP取得
-- `page_locator.py` … 該当問のページ範囲判定（text / OCR / fallback / override）
+- `locator.py` … 該当問のページ範囲判定（text / OCR / fallback / override）
+- `ocr.py` … 画像PDFのレンダリングとローカルOCR（tesseract）
+- `page_locator.py` … 後方互換用の再エクスポート（ファサード）
 - `header.py` … A4正規化と確認ヘッダの描画
 - `outputs.py` … ファイル名・レコード結果・ログ・`report.csv`
 - `errors.py` … スキップ／取得失敗の例外型

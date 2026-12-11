@@ -1,0 +1,9 @@
+# プロトタイプ用依存パッケージ
+requests>=2.31
+beautifulsoup4>=4.12
+pypdf>=4.2
+# 画像PDFのレンダリング（pdftoppm が無い場合のフォールバック）
+pypdfium2>=4.30
+pillow>=10.0
+# 結合PDFへの確認用ヘッダ描画（日本語TTF埋め込み）
+reportlab>=4.1

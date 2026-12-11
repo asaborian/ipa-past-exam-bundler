@@ -30,6 +30,18 @@ OCR_LANGS = "jpn"
 _OCR_HEAD = re.compile(r"^([問間])\s*(\d{1,2})")
 _TEXT_HEAD = re.compile(r"^問\s*(\d+)$")
 
+# 問題冊子の末尾に付く「メモ用紙」「試験の注意書き」の検出用語
+_TRAIL_MARKERS = (
+    re.compile(r"メ\s*モ\s*用\s*紙"),
+    re.compile(r"答\s*案\s*用\s*紙"),
+    re.compile(r"退\s*室"),
+    re.compile(r"監\s*督"),
+    re.compile(r"試\s*験\s*時\s*間"),
+    re.compile(r"質\s*問\s*に\s*は\s*お\s*答\s*え"),
+    re.compile(r"机\s*上"),
+    re.compile(r"切\s*り\s*離\s*し"),
+)
+
 
 @dataclass
 class Location:
@@ -37,12 +49,14 @@ class Location:
     method: str  # override / text / ocr / fallback
     confidence: str  # high / medium / low / manual / none
     review: str = ""
+    trimmed: int = 0  # 末尾のメモ用紙・注意書きとして除外したページ数
 
     @property
     def detail(self) -> str:
         if not self.pages:
             return "0ページ"
-        return f"{self.pages[0] + 1}-{self.pages[-1] + 1}"
+        suffix = f" (末尾{self.trimmed}頁除外)" if self.trimmed else ""
+        return f"{self.pages[0] + 1}-{self.pages[-1] + 1}{suffix}"
 
 
 def _norm(value: str) -> str:
@@ -104,6 +118,38 @@ def range_from_headings(
     next_idx = next((idx for idx, num in headings if idx > start and num != qnum), None)
     end = total - 1 if next_idx is None else max(start, next_idx - 1)
     return list(range(start, end + 1))
+
+
+def pdf_page_texts(reader: PdfReader) -> list[str]:
+    """テキスト層のある PDF のページ別テキスト（取得不可なら空文字）。"""
+    out: list[str] = []
+    for page in reader.pages:
+        try:
+            out.append(_norm(page.extract_text()))
+        except Exception:  # noqa: BLE001
+            out.append("")
+    return out
+
+
+def _is_trailing_page(text: str) -> bool:
+    """メモ用紙・試験注意書きページか（単語の間に入る空白を許容）。"""
+    if re.search(r"メ\s*モ\s*用\s*紙", text):
+        return True
+    return sum(1 for marker in _TRAIL_MARKERS if marker.search(text)) >= 2
+
+
+def trim_trailing_pages(
+    pages: list[int], texts: list[str], logger: logging.Logger, label: str
+) -> tuple[list[int], int]:
+    """ selected range の末尾から非問題ページを除く（最低1ページは残す）。"""
+    kept = list(pages)
+    removed = 0
+    while len(kept) > 1 and 0 <= kept[-1] < len(texts) and _is_trailing_page(texts[kept[-1]]):
+        kept.pop()
+        removed += 1
+    if removed:
+        logger.info("%s: 末尾のメモ用紙・注意書き %d ページを除外", label, removed)
+    return kept, removed
 
 
 def tesseract_command() -> str | None:
@@ -208,6 +254,7 @@ def locate_question(
     logger: logging.Logger,
     ocr_cache_dir: Path,
     ocr_dpi: int = 110,
+    trim_trailing: bool = False,
 ) -> Location:
     """該当問のページ範囲と判定方法を返す。失敗しても必ず Location を返す。"""
     reader = PdfReader(str(pdf_path))
@@ -220,7 +267,12 @@ def locate_question(
     if heads:
         pages = range_from_headings(heads, qnum, total)
         if pages:
-            return Location(pages, "text", "high")
+            trimmed = 0
+            if trim_trailing:
+                pages, trimmed = trim_trailing_pages(
+                    pages, pdf_page_texts(reader), logger, f"問{qnum}"
+                )
+            return Location(pages, "text", "high", trimmed=trimmed)
         logger.info("テキスト層に問%d が無いため OCR に切り替え", qnum)
 
     if tesseract_command() is None:
@@ -260,10 +312,17 @@ def locate_question(
     next_idx = next((i for i, num, _, _ in ocr_heads if i > start and num != qnum), None)
     end = total - 1 if next_idx is None else max(start, next_idx - 1)
     pages = list(range(start, end + 1))
+    trimmed = 0
+    if trim_trailing:
+        pages, trimmed = trim_trailing_pages(pages, texts, logger, f"問{qnum}")
 
     detected = {num for _, num, _, _ in ocr_heads}
     if char == "問" and pos < 3 and len(detected) >= 2:
-        return Location(pages, "ocr", "high")
+        return Location(pages, "ocr", "high", trimmed=trimmed)
     if char == "問" and pos < 3:
-        return Location(pages, "ocr", "medium", "OCR見出しが1件のみ / 境界を要確認")
-    return Location(pages, "ocr", "low", "OCR見出しの文字・位置が不確実 / 要確認")
+        return Location(
+            pages, "ocr", "medium", "OCR見出しが1件のみ / 境界を要確認", trimmed=trimmed
+        )
+    return Location(
+        pages, "ocr", "low", "OCR見出しの文字・位置が不確実 / 要確認", trimmed=trimmed
+    )

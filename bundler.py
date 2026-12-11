@@ -265,6 +265,7 @@ def build_record_pdf(
             logger,
             ocr_cache_dir,
             ocr_dpi,
+            trim_trailing=(kind == "qs"),
         )
         if not location.pages:
             raise FetchError(f"{title}: 出力対象ページが0件")

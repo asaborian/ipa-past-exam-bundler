@@ -5,7 +5,10 @@ output/
 dist/
 cache/
 .cache/
+.venv/
+venv/
 __pycache__/
+*.tmp
 *.pyc
 .env
 .env.*

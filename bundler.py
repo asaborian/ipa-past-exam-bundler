@@ -348,24 +348,14 @@ def chapter_filename(chapter: str, title: str) -> str:
 
 def finalize_bundle(
     writer: PdfWriter,
-    spans: list[tuple[int, int, HeaderSpec]],
     args,
     logger: logging.Logger,
     font: str,
     path: Path,
 ) -> bool:
-    """レイアウトを適用して結合PDFを書き出す（0ページなら何もしない）。"""
+    """既にレイアウト済みのページを結合PDFとして書き出す。"""
     if not writer.pages:
         return False
-    apply_print_layout(
-        writer,
-        spans,
-        logger,
-        font,
-        band=args.header_band,
-        size=args.header_size,
-        margin=args.print_margin,
-    )
     with path.open("wb") as fh:
         writer.write(fh)
     logger.info(
@@ -448,7 +438,12 @@ def main(argv: list[str] | None = None) -> int:
     fetcher = Fetcher(args.cache_dir, args.delay, args.force, logger)
     results: list[Result] = []
     bundle = PdfWriter()
-    header_spans: list[tuple[int, int, HeaderSpec]] = []
+
+    font = "" if args.no_header else find_font(args.header_font, logger)
+    if args.no_header:
+        logger.info("--no-header: ヘッダなしで A4 正規化のみ行います")
+    elif not font:
+        logger.warning("ヘッダを挿入できませんでした (フォント未検出)。A4 正規化のみ行います")
 
     records_dir = args.output_dir / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
@@ -458,7 +453,6 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("旧個別PDFを削除: %s", old.name)
 
     chapter_writers: dict[str, PdfWriter] = {}
-    chapter_spans: dict[str, list[tuple[int, int, HeaderSpec]]] = {}
     chapter_titles: dict[str, str] = {}
 
     for row_no, record in enumerate(rows, start=1):
@@ -505,18 +499,27 @@ def main(argv: list[str] | None = None) -> int:
                 title=record["タイトル"],
             )
 
-            def append_record(writer: PdfWriter, spans: list) -> None:
-                start = len(writer.pages)
-                writer.append(PdfReader(str(dest)))
-                spans.append((start, len(writer.pages) - 1, spec))
+            # 個別PDFにも結合PDFと同じレイアウトを適用（結合側では二重適用しない）
+            record_writer = PdfWriter()
+            record_writer.append(PdfReader(str(dest)))
+            apply_print_layout(
+                record_writer,
+                [(0, len(record_writer.pages) - 1, spec)],
+                logger,
+                font,
+                band=args.header_band,
+                size=args.header_size,
+                margin=args.print_margin,
+            )
+            with dest.open("wb") as fh:
+                record_writer.write(fh)
 
-            append_record(bundle, header_spans)
+            bundle.append(PdfReader(str(dest)))
             chapter = record["章"]
             if chapter not in chapter_writers:
                 chapter_writers[chapter] = PdfWriter()
-                chapter_spans[chapter] = []
                 chapter_titles[chapter] = record["章タイトル"]
-            append_record(chapter_writers[chapter], chapter_spans[chapter])
+            chapter_writers[chapter].append(PdfReader(str(dest)))
 
             base.status = "ok"
             base.output = f"records/{dest.name}"
@@ -533,21 +536,13 @@ def main(argv: list[str] | None = None) -> int:
             logger.error("失敗: %s", base.reason)
         results.append(base)
 
-    font = "" if args.no_header else find_font(args.header_font, logger)
-    if args.no_header:
-        logger.info("--no-header: ヘッダなしで A4 正規化のみ行います")
-    elif not font:
-        logger.warning("ヘッダを挿入できませんでした (フォント未検出)。A4 正規化のみ行います")
-
     created = 0
-    if finalize_bundle(
-        bundle, header_spans, args, logger, font, args.output_dir / "bundled.pdf"
-    ):
+    if finalize_bundle(bundle, args, logger, font, args.output_dir / "bundled.pdf"):
         created += 1
     chapter_count = 0
     for chapter, writer in chapter_writers.items():
         path = args.output_dir / chapter_filename(chapter, chapter_titles[chapter])
-        if finalize_bundle(writer, chapter_spans[chapter], args, logger, font, path):
+        if finalize_bundle(writer, args, logger, font, path):
             chapter_count += 1
     logger.info("章別PDF: %d件 (%s)", chapter_count, ", ".join(chapter_writers) or "なし")
 

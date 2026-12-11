@@ -177,7 +177,8 @@ def apply_print_layout(
     for idx, page in enumerate(bundle.pages):
         src_w, src_h = _normalize_rotation(page)
         scale = 1.0
-        if src_w > A4_W or src_h > A4_H:
+        # 微差（A4=841.89pt に対して 842.0pt など）で縮小しないよう 0.5pt の余裕を持たせる
+        if src_w > A4_W + 0.5 or src_h > A4_H + 0.5:
             scale = min(A4_W / src_w, A4_H / src_h)
             shrunk += 1
         tx = (A4_W - scale * src_w) / 2

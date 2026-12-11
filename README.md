@@ -96,7 +96,7 @@ python3 bundler.py --all
 
 1. CSVの年度・試験区分・問から、IPA公式の年度ページを特定します。
 2. そのページから問題冊子・解答例・採点講評のPDFリンクを探します。
-3. 問題冊子の中から該当する問のページ範囲を見つけます。
+3. 問題冊子・解答例・採点講評それぞれの中から、該当する問のページ範囲を見つけます。
    文字が読めるPDFはテキストから、画像だけのPDFはOCRから判定します。
 4. 「問題 → 解答例 → 採点講評」の順にページを結合し、A4に整えてヘッダを付けて出力します。
 
@@ -125,7 +125,7 @@ python3 bundler.py --all
 | `ipa_bundler/cli.py` | コマンドライン引数と全体の流れ |
 | `ipa_bundler/ipa_site.py` | 年度・問の解釈とPDFリンク探し |
 | `ipa_bundler/fetcher.py` | ダウンロードとキャッシュ |
-| `ipa_bundler/locator.py` | 問のページ範囲の判定 |
+| `ipa_bundler/locator.py` | 問題・解答例・採点講評それぞれのページ範囲の判定 |
 | `ipa_bundler/ocr.py` | 画像PDFのOCR |
 | `ipa_bundler/header.py` | ヘッダ文字と描画 |
 | `ipa_bundler/layout.py` | A4へのレイアウト |

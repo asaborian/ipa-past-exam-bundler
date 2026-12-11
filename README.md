@@ -18,7 +18,7 @@ CSVファイルに記載された過去問リストをもとに、IPA公式サ�
 | リンク解析 | `requests` + `BeautifulSoup` で、期（春期/秋期/10月）→ 試験区分（`h4` の `（SC）` 等）→ 午後種別（`dt`: 午後/午後Ⅰ/午後Ⅱ）の順に絞り込み、問題冊子・解答例・採点講評の PDF リンクを取得。 |
 | キャッシュ | URL の SHA256 をキーに `cache/html/`, `cache/pdf/` へ保存。2回目以降は通信せず再利用（`--force` で再取得）。 |
 | サーバー配慮 | リクエスト間隔を `--delay`（既定 1.5 秒）で制御。失敗時は最大3回バックオフ再試行、404 は即スキップ。 |
-| **ページ範囲の特定** | 下記「判定の優先順位」を参照。`page_locator.py` に集約。 |
+| **ページ範囲の特定** | 下記「判定の優先順位」を参照。`locator.py`（判定）と `ocr.py`（画像PDFのOCR）に分割。 |
 | 図表の保持 | PDF の**元ページをそのまま結合**するので、図・表・数式は崩れません（テキスト抽出して再描画しない）。 |
 | 最終結合 | `pypdf` で 1レコードずつ「過去問題 → 解答例 → 採点講評」の順に結合し、各セクションにブックマークを付与。最後に CSV 行順で `bundled.pdf` へ結合。 |
 | 印刷レイアウト | `bundled.pdf` の**全ページを A4 縦に正規化**。元 PDF のサイズ混在・`/Rotate` を畳み込み、**元コンテンツは縮小せず原寸のまま A4 中央へ配置**する（A4 より大きなページのみ縮小）。ヘッダは用紙端から 8mm 内側の上部帯（高さ 14pt）として**元PDFの上部余白に重ねる**だけなので、本文・図表の文字サイズは変わらない。 |
@@ -65,10 +65,11 @@ input.csv
 | `header.py` | ヘッダ文字列の生成、日本語フォント選択、上部帯オーバーレイ | ページサイズ・回転の正規化（→ `layout.py`） |
 | `layout.py` | 全ページのA4化、回転の正規化、ヘッダのマージ | ヘッダ文字の内容 |
 | `outputs.py` | ファイル名生成、`Result`、 PDF書き出し、`report.csv` | ログ設定（→ `bundler.py`） |
-| `page_locator.py` | 後方互換用の再エクスポート（ファサード） | 新規ロジック |
 | `errors.py` | `SkipRecord` / `FetchError` | — |
 
 `selection.json` は対象行、`page_overrides.json` は自動判定の例外補正です。両方ともCSV行番号（1始まり）をキーにします。
+
+※ 一時的に置いていた `page_locator.py`（互換ファサード）は、どのコードからも import されなかったため削除しました。`locator.py` / `ocr.py` を直接 import します。
 
 ヘッダフォントは日本語 TTF を探索して自動選択します（既定: `/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf`）。Noto Sans CJK の `.ttc` は CFF ベースのため `reportlab` の TTFont では扱えない点に注意してください。TTF が見つからない場合は CID フォント `HeiseiKakuGo-W5` にフォールバックします。`--header-font` または環境変数 `BUNDLER_HEADER_FONT` で明示指定も可能です。
 

@@ -14,7 +14,7 @@ import logging
 from pypdf import Transformation
 from pypdf.generic import RectangleObject
 
-from header import HeaderSpec, _overlay
+from header import HeaderSpec, make_overlay
 
 # A4 縦 (pt)
 A4_W, A4_H = 595.276, 841.890
@@ -80,7 +80,7 @@ def apply_print_layout(
 
         spec = lookup.get(idx)
         if header_on and spec is not None:
-            page.merge_page(_overlay(spec, band, margin, font, size).pages[0])
+            page.merge_page(make_overlay(spec, band, margin, font, size).pages[0])
             drawn += 1
     if shrunk:
         logger.info("A4 を超える元サイズのため %d ページのみ縮小しました", shrunk)

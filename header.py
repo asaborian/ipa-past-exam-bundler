@@ -99,7 +99,7 @@ def _fit(text: str, font: str, size: float, max_width: float) -> str:
     return out + ellipsis
 
 
-def _overlay(
+def make_overlay(
     spec: HeaderSpec, band: float, margin: float, font: str, size: float
 ) -> PdfReader:
     """A4 面上の余白内にヘッダ帯を描画したオーバーレイ PDF を返す。"""

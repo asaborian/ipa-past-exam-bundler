@@ -490,6 +490,10 @@ def main(argv: list[str] | None = None) -> int:
 
     records_dir = args.output_dir / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
+    # CSV変更で古いファイル名の成果物が残らないよう、個別PDFは毎回作り直す
+    for stale in records_dir.glob("*.pdf"):
+        stale.unlink()
+        logger.info("旧個別PDFを削除: records/%s", stale.name)
     # 旧方式で output 直下に置かれた個別PDFを片付け、records/ に統一する
     for old in args.output_dir.glob("[0-9][0-9][0-9]_*.pdf"):
         old.unlink()

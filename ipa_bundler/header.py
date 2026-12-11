@@ -102,7 +102,7 @@ def _fit(text: str, font: str, size: float, max_width: float) -> str:
 def make_overlay(
     spec: HeaderSpec, band: float, margin: float, font: str, size: float
 ) -> PdfReader:
-    """A4 面上の余白内にヘッダ帯を描画したオーバーレイ PDF を返す。"""
+    """A4 面上部の固定位置にヘッダ帯を描画したオーバーレイ PDF を返す。"""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(A4_W, A4_H), pageCompression=1)
     band_top = A4_H - margin

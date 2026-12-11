@@ -32,7 +32,7 @@ from bs4 import BeautifulSoup
 from pypdf import PdfReader, PdfWriter
 
 from page_locator import locate_question
-from header import HeaderSpec, add_headers, find_font
+from header import HeaderSpec, apply_print_layout, find_font
 
 IPA_BASE = "https://www.ipa.go.jp/shiken/mondai-kaiotu/"
 PAGE_URL = "{base}{slug}.html"
@@ -385,6 +385,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--header-band", type=float, default=22.0, help="上部帯の高さ(pt)")
     parser.add_argument("--header-size", type=float, default=8.0, help="ヘッダ文字サイズ(pt)")
+    parser.add_argument(
+        "--print-margin", type=float, default=28.35,
+        help="用紙端から本文・ヘッダまでの余白(pt、既定10mm)",
+    )
     parser.add_argument("--delay", type=float, default=1.5, help="リクエスト間隔(秒)")
     parser.add_argument("--force", action="store_true", help="キャッシュを無視して再取得")
     parser.add_argument(
@@ -473,20 +477,24 @@ def main(argv: list[str] | None = None) -> int:
             logger.error("失敗: %s", base.reason)
         results.append(base)
 
-    if not args.no_header and len(bundle.pages) > 0:
-        font = find_font(args.header_font, logger)
+    if len(bundle.pages) > 0:
+        font = "" if args.no_header else find_font(args.header_font, logger)
+        if args.no_header:
+            logger.info("--no-header: ヘッダなしで A4 正規化のみ行います")
+        elif not font:
+            logger.warning("ヘッダを挿入できませんでした (フォント未検出)。A4 正規化のみ行います")
+        n = apply_print_layout(
+            bundle,
+            header_spans,
+            logger,
+            font,
+            band=args.header_band,
+            size=args.header_size,
+            margin=args.print_margin,
+        )
+        logger.info("全 %d ページを A4 に正規化しました", len(bundle.pages))
         if font:
-            n = add_headers(
-                bundle,
-                header_spans,
-                logger,
-                font,
-                band=args.header_band,
-                size=args.header_size,
-            )
             logger.info("確認用ヘッダを %d ページに挿入しました", n)
-        else:
-            logger.warning("ヘッダを挿入できませんでした (フォント未検出)")
 
     created = 0
     if len(bundle.pages) > 0:

@@ -21,7 +21,8 @@ CSVファイルに記載された過去問リストをもとに、IPA公式サ�
 | **ページ範囲の特定** | 下記「判定の優先順位」を参照。`page_locator.py` に集約。 |
 | 図表の保持 | PDF の**元ページをそのまま結合**するので、図・表・数式は崩れません（テキスト抽出して再描画しない）。 |
 | 最終結合 | `pypdf` で 1レコードずつ「過去問題 → 解答例 → 採点講評」の順に結合し、各セクションにブックマークを付与。最後に CSV 行順で `bundled.pdf` へ結合。 |
-| 確認用ヘッダ | `reportlab` で日本語TTFを埋め込み、`bundled.pdf` の**全ページ上部**に `#行番号 | 試験区分 | 出題年度期 | 問 | タイトル` を描画。元コンテンツをわずかに縮小して下方へずらすため図表と重ならない。長いタイトルは `…` で省略。種別表記は省略。`--no-header` で無効化可。 |
+| 印刷レイアウト | `bundled.pdf` の**全ページを A4 縦に正規化**。元 PDF のサイズ混在・`/Rotate` を畳み込み、余白（既定 10mm）を確保してコンテンツを収める。ヘッダは用紙端から 10mm 内側の上部帯に配置し、本文との間に 10pt の間隔を設けるため印刷範囲外れ・重なりを防ぐ。`--print-margin` で余白調整可。 |
+| 確認用ヘッダ | `reportlab` で日本語TTFを埋め込み、上部帯に `#行番号 | 試験区分 | 出題年度期 | 問 | タイトル` を描画。長いタイトルは `…` で省略。種別表記は省略。`--no-header` でヘッダのみ無効化（A4 化は維持）。 |
 | 対象外 | 平成20年度以前、令和5年度以降の FE/SG（CBT移行）、ページ/PDF 未検出はスキップし、理由を記録。 |
 
 ### 判定の優先順位（`method` として `report.csv` に記録）
@@ -39,7 +40,7 @@ OCR テキストは PDF 内容ハッシュで `cache/ocr/{hash}.json` にキャ�
 
 出力形式:
 - `output/NNN_区分_年度_午後_問N.pdf` … レコード単位の再構成 PDF
-- `output/bundled.pdf` … 全レコードを CSV 行順に結合した PDF（全ページ上部に確認用ヘッダ付き）
+- `output/bundled.pdf` … 全レコードを CSV 行順に結合した PDF（全ページ A4 縦、上部に確認用ヘッダ付き）
 - `output/report.csv` … `status` / `reason` / `pages`（採用ページと判定）/ `detection`（判定 method+信頼度）/ `review`（要確認理由）
 - `output/run.log` … 実行ログ（要確認件数も出力）
 
@@ -80,6 +81,7 @@ python3 bundler.py --page-overrides page_overrides.json
 python3 bundler.py --no-header           # 確認用ヘッダを挿入しない（本番出力用）
 python3 bundler.py --header-font /path/to/japanese.ttf
 python3 bundler.py --header-band 24 --header-size 9
+python3 bundler.py --print-margin 35.4   # 余白を 12.5mm に変更（既定 28.35pt = 10mm）
 python3 bundler.py --all                 # 全行対象（実験用・取得量に注意）
 ```
 
@@ -124,7 +126,8 @@ python3 bundler.py --all                 # 全行対象（実験用・取得量�
 6. 2回目実行が「OCRキャッシュ利用」になり、再 OCR・再取得が発生しないこと（実測 約7秒）。
 7. `bundled.pdf` の全53ページ上部に淡いグレーの帯とヘッダがあり、`pdftotext` の1行目に `#17 | SC | 令和3年秋 | …` のように日本語で抽出できること（文字化けなし）。
 8. 元々 `/Rotate 180` の行17 のページ（bundled 1ページ目）でもヘッダが上向きに正しく表示され、図表と重ならないこと。
-9. 長いタイトルは末尾が `…` で省略され、帯の幅を超えないこと。`--no-header` を付けるとヘッダも帯も無い元のレイアウトになること。
+9. 長いタイトルは末尾が `…` で省略され、帯の幅を超えないこと。`--no-header` を付けるとヘッダも帯も無くなるが、全ページ A4 は維持されること。
+10. `pdfinfo` または `pypdf` で全53ページの MediaBox が `595.28 x 841.89 pt`（A4縦）、`/Rotate` が 0 であること。ヘッダ帯は用紙端から約 10mm の位置にあり、本文と重ならないこと。
 
 ---
 

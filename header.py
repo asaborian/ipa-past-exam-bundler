@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""結合PDFの全ページ上部に、CSVレコード確認用ヘッダを挿入する。
+"""結合PDFのレイアウトを印刷向けに整える。
 
-元ページの内容は少しだけ縮小して下方へずらし、上部に空白帯を作ってから
-ヘッダを描画するため、図表や文字と重ならない。
+- 全ページを A4 縦に正規化する（元のサイズが混在していても均等化）
+- 元コンテンツは回転を正規化したうえで、印刷余白を確保して A4 内に収める
+- ヘッダは用紙端から十分離れた上部帯に描画し、本文と重ならないようにする
 """
 
 from __future__ import annotations
@@ -15,11 +16,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pypdf import PdfReader, Transformation
+from pypdf.generic import RectangleObject
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
+
+# A4 縦 (pt)
+A4_W, A4_H = 595.276, 841.890
+# 既定の印刷余白 10mm = 28.35pt（用紙端からこの分だけ内側を使う）
+DEFAULT_MARGIN = 28.35
+HEADER_GAP = 10.0  # ヘッダ帯と本文の間隔 (pt)
 
 # 日本語 TTF の候補（CFF/OTC は reportlab の TTFont で扱えないため、TTF を優先）
 FONT_CANDIDATES = (
@@ -47,7 +55,7 @@ class HeaderSpec:
 
 
 def find_font(explicit: Path | None, logger: logging.Logger) -> str:
-    """利用できる日本語フォントの reportlab 登録名を返す。"""
+    """利用できる日本語フォントの reportlab 登録名を返す。空文字は不可。"""
     global _registered
     if _registered:
         return _FONT_NAME
@@ -76,7 +84,7 @@ def find_font(explicit: Path | None, logger: logging.Logger) -> str:
         _registered = True
         return _CID_FONT
     except Exception:  # noqa: BLE001
-        logger.error("日本語フォントが利用できません。ヘッダ挿入をスキップします")
+        logger.error("日本語フォントが利用できません。ヘッダ描画をスキップします")
         return ""
 
 
@@ -94,62 +102,88 @@ def _fit(text: str, font: str, size: float, max_width: float) -> str:
     return out + ellipsis
 
 
-def _overlay(spec: HeaderSpec, width: float, height: float, band: float,
+def _overlay(spec: HeaderSpec, band: float, margin: float,
              font: str, size: float) -> PdfReader:
+    """A4 面上の余白内にヘッダ帯を描画したオーバーレイ PDF を返す。"""
     buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=(width, height), pageCompression=1)
+    c = canvas.Canvas(buf, pagesize=(A4_W, A4_H), pageCompression=1)
+    band_top = A4_H - margin
+    band_bottom = band_top - band
+
     c.setFillColor(HexColor("#F2F4F7"))
-    c.rect(0, height - band, width, band, fill=1, stroke=0)
+    c.rect(margin, band_bottom, A4_W - 2 * margin, band, fill=1, stroke=0)
     c.setStrokeColor(HexColor("#B8BEC8"))
     c.setLineWidth(0.5)
-    c.line(0, height - band, width, height - band)
+    c.line(margin, band_bottom, A4_W - margin, band_bottom)
+
     c.setFillColor(HexColor("#1A1D21"))
     c.setFont(font, size)
-    text = _fit(spec.text(), font, size, width - 12)
-    c.drawString(6, height - band + (band - size) / 2 + 1, text)
+    max_width = A4_W - 2 * margin - 8
+    text = _fit(spec.text(), font, size, max_width)
+    c.drawString(margin + 4, band_bottom + (band - size) / 2 + 1, text)
     c.showPage()
     c.save()
     buf.seek(0)
     return PdfReader(buf)
 
 
-def add_headers(
-    bundle,  # pypdf.PdfWriter
+def _normalize_rotation(page) -> tuple[float, float]:
+    """回転を畳み込んで /Rotate を 0 にし、表示時の幅・高さを返す。"""
+    width, height = float(page.mediabox.width), float(page.mediabox.height)
+    rot = int(page.rotation or 0) % 360
+    if rot == 90:
+        page.add_transformation(Transformation().rotate(90).translate(height, 0))
+        width, height = height, width
+    elif rot == 180:
+        page.add_transformation(Transformation().rotate(180).translate(width, height))
+    elif rot == 270:
+        page.add_transformation(Transformation().rotate(-90).translate(0, width))
+        width, height = height, width
+    if rot:
+        page.rotation = 0
+    return width, height
+
+
+def _set_a4_boxes(page) -> None:
+    box = RectangleObject((0, 0, A4_W, A4_H))
+    for name in ("mediabox", "cropbox", "trimbox", "bleedbox", "artbox"):
+        setattr(page, name, box)
+
+
+def apply_print_layout(
+    bundle,
     spans: list[tuple[int, int, HeaderSpec]],
     logger: logging.Logger,
-    font: str,
+    font: str = "",
     band: float = 22.0,
     size: float = 8.0,
+    margin: float = DEFAULT_MARGIN,
 ) -> int:
-    """spans のページ範囲に対応するヘッダを描画し、処理ページ数を返す。"""
-    if not font:
-        return 0
+    """全ページを A4 化し、ヘッダを描画したページ数を返す。
+
+    font が空文字の場合はヘッダを描画しないが、A4 正規化は必ず行う。
+    """
     lookup: dict[int, HeaderSpec] = {}
     for start, end, spec in spans:
         for idx in range(start, end + 1):
             lookup[idx] = spec
 
-    count = 0
+    header_on = bool(font)
+    avail_w = A4_W - 2 * margin
+    avail_h = A4_H - 2 * margin - (band + HEADER_GAP if header_on else 0)
+    content_top = A4_H - margin - (band + HEADER_GAP if header_on else 0)
+
+    drawn = 0
     for idx, page in enumerate(bundle.pages):
+        src_w, src_h = _normalize_rotation(page)
+        scale = min(avail_w / src_w, avail_h / src_h)
+        tx = margin + (avail_w - scale * src_w) / 2
+        ty = content_top - scale * src_h
+        page.add_transformation(Transformation().scale(scale).translate(tx, ty))
+        _set_a4_boxes(page)
+
         spec = lookup.get(idx)
-        if spec is None:
-            continue
-        width = float(page.mediabox.width)
-        height = float(page.mediabox.height)
-
-        # /Rotate を正規化してから縮小・下方移動する（回転ページも上部にヘッダを置く）
-        rot = int(page.rotation) % 360
-        if rot == 180:
-            page.add_transformation(Transformation().rotate(180).translate(width, height))
-            page.rotation = 0
-        elif rot in (90, 270):
-            # 横長ページは座標変換が複雑なため、内容を壊さずヘッダのみ見送る
-            logger.warning("ページ%d: 回転 %d° はヘッダ未対応のためスキップ", idx + 1, rot)
-            continue
-
-        scale = (height - band) / height
-        dx = (width - scale * width) / 2
-        page.add_transformation(Transformation().scale(scale).translate(dx, 0))
-        page.merge_page(_overlay(spec, width, height, band, font, size).pages[0])
-        count += 1
-    return count
+        if header_on and spec is not None:
+            page.merge_page(_overlay(spec, band, margin, font, size).pages[0])
+            drawn += 1
+    return drawn

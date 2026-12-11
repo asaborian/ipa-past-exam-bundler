@@ -40,9 +40,10 @@ OCR テキストは PDF 内容ハッシュで `cache/ocr/{hash}.json` にキャ�
 ヘッダフォントは日本語 TTF を探索して自動選択します（既定: `/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf`）。Noto Sans CJK の `.ttc` は CFF ベースのため `reportlab` の TTFont では扱えない点に注意してください。TTF が見つからない場合は CID フォント `HeiseiKakuGo-W5` にフォールバックします。`--header-font` または環境変数 `BUNDLER_HEADER_FONT` で明示指定も可能です。
 
 出力形式:
-- `output/NNN_区分_年度_午後_問N.pdf` … レコード単位の再構成 PDF
+- `output/records/NNN_区分_年度_午後_問N.pdf` … レコード単位の再構成 PDF（個別ファイルは `records/` に集約。旧方式で直下に残った個別PDFは実行時に削除）
 - `output/bundled.pdf` … 全レコードを CSV 行順に結合した PDF（全ページ A4 縦、上部に確認用ヘッダ付き）
-- `output/report.csv` … `status` / `reason` / `pages`（採用ページと判定）/ `detection`（判定 method+信頼度）/ `review`（要確認理由）
+- `output/第N章_章タイトル.pdf` … 章単位の結合 PDF（CSV の `章` / `章タイトル` を使用。章の出現順に生成）
+- `output/report.csv` … `status` / `reason` / `output`（`records/...` の相対パス）/ `pages`（採用ページと判定）/ `detection`（判定 method+信頼度）/ `review`（要確認理由）
 - `output/run.log` … 実行ログ（要確認件数も出力）
 
 `cache/`, `output/`, `*.pdf`, `.venv/` は `.gitignore` 済みです。
@@ -130,6 +131,7 @@ python3 bundler.py --all                 # 全行対象（実験用・取得量�
 8. 元々 `/Rotate 180` の行17 のページ（bundled 1ページ目）でもヘッダが上向きに正しく表示され、図表と重ならないこと。
 9. 長いタイトルは末尾が `…` で省略され、帯の幅を超えないこと。`--no-header` を付けるとヘッダも帯も無くなるが、全ページ A4 は維持されること。
 10. `pdfinfo` または `pypdf` で全51ページの MediaBox が `595.28 x 841.89 pt`（A4縦）、`/Rotate` が 0 であること。ヘッダ帯は用紙端から約 8mm の位置にあり、元PDFの上部余白（解答・講評は 18.5mm、問題冊子は中央寄せで 39mm 以上）に収まるため本文と重ならないこと。
+11. `output/records/` に5つの個別PDF、output 直下に `bundled.pdf` と3つの章別PDF（`第1章_認証とアクセスコントロール.pdf` 33ページ / `第2章_PKI.pdf` 6ページ / `第5章_電子メールのセキュリティ.pdf` 12ページ）があること。章別PDFも全ページ A4・ヘッダ付きで、先頭/末尾のヘッダがその章のレコードに対応していること。
 
 ### 文字サイズについて
 

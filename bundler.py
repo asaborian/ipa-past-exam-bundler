@@ -339,6 +339,44 @@ def configure_logging(output_dir: Path) -> logging.Logger:
     return logger
 
 
+def chapter_filename(chapter: str, title: str) -> str:
+    """章・章タイトルから章別PDFのファイル名を作る。"""
+    name = f"{chapter}_{title}".strip()
+    name = re.sub(r'[\\/:*?"<>|]', "_", name)
+    return f"{name}.pdf"
+
+
+def finalize_bundle(
+    writer: PdfWriter,
+    spans: list[tuple[int, int, HeaderSpec]],
+    args,
+    logger: logging.Logger,
+    font: str,
+    path: Path,
+) -> bool:
+    """レイアウトを適用して結合PDFを書き出す（0ページなら何もしない）。"""
+    if not writer.pages:
+        return False
+    apply_print_layout(
+        writer,
+        spans,
+        logger,
+        font,
+        band=args.header_band,
+        size=args.header_size,
+        margin=args.print_margin,
+    )
+    with path.open("wb") as fh:
+        writer.write(fh)
+    logger.info(
+        "結合PDF: %s (%dページ%s)",
+        path.relative_to(args.output_dir),
+        len(writer.pages),
+        "" if font else ", ヘッダなし",
+    )
+    return True
+
+
 def write_report(path: Path, results: Iterable[Result]) -> None:
     fields = [
         "row", "status", "reason", "kubun", "period", "question", "title",
@@ -412,6 +450,17 @@ def main(argv: list[str] | None = None) -> int:
     bundle = PdfWriter()
     header_spans: list[tuple[int, int, HeaderSpec]] = []
 
+    records_dir = args.output_dir / "records"
+    records_dir.mkdir(parents=True, exist_ok=True)
+    # 旧方式で output 直下に置かれた個別PDFを片付け、records/ に統一する
+    for old in args.output_dir.glob("[0-9][0-9][0-9]_*.pdf"):
+        old.unlink()
+        logger.info("旧個別PDFを削除: %s", old.name)
+
+    chapter_writers: dict[str, PdfWriter] = {}
+    chapter_spans: dict[str, list[tuple[int, int, HeaderSpec]]] = {}
+    chapter_titles: dict[str, str] = {}
+
     for row_no, record in enumerate(rows, start=1):
         if row_no not in selected:
             continue
@@ -443,28 +492,34 @@ def main(argv: list[str] | None = None) -> int:
                 qnum,
                 pdf_paths,
                 overrides.get(str(row_no), {}),
-                args.output_dir,
+                records_dir,
                 logger,
                 args.ocr_cache_dir,
                 args.ocr_dpi,
             )
-            start = len(bundle.pages)
-            bundle.append(PdfReader(str(dest)))
-            header_spans.append(
-                (
-                    start,
-                    len(bundle.pages) - 1,
-                    HeaderSpec(
-                        row=row_no,
-                        kubun=record["試験区分"],
-                        period=record["出題年度期"],
-                        question=record["問"],
-                        title=record["タイトル"],
-                    ),
-                )
+            spec = HeaderSpec(
+                row=row_no,
+                kubun=record["試験区分"],
+                period=record["出題年度期"],
+                question=record["問"],
+                title=record["タイトル"],
             )
+
+            def append_record(writer: PdfWriter, spans: list) -> None:
+                start = len(writer.pages)
+                writer.append(PdfReader(str(dest)))
+                spans.append((start, len(writer.pages) - 1, spec))
+
+            append_record(bundle, header_spans)
+            chapter = record["章"]
+            if chapter not in chapter_writers:
+                chapter_writers[chapter] = PdfWriter()
+                chapter_spans[chapter] = []
+                chapter_titles[chapter] = record["章タイトル"]
+            append_record(chapter_writers[chapter], chapter_spans[chapter])
+
             base.status = "ok"
-            base.output = dest.name
+            base.output = f"records/{dest.name}"
             base.pages = pages
             base.detection = detection
             base.review = review
@@ -478,32 +533,23 @@ def main(argv: list[str] | None = None) -> int:
             logger.error("失敗: %s", base.reason)
         results.append(base)
 
-    if len(bundle.pages) > 0:
-        font = "" if args.no_header else find_font(args.header_font, logger)
-        if args.no_header:
-            logger.info("--no-header: ヘッダなしで A4 正規化のみ行います")
-        elif not font:
-            logger.warning("ヘッダを挿入できませんでした (フォント未検出)。A4 正規化のみ行います")
-        n = apply_print_layout(
-            bundle,
-            header_spans,
-            logger,
-            font,
-            band=args.header_band,
-            size=args.header_size,
-            margin=args.print_margin,
-        )
-        logger.info("全 %d ページを A4 に正規化しました", len(bundle.pages))
-        if font:
-            logger.info("確認用ヘッダを %d ページに挿入しました", n)
+    font = "" if args.no_header else find_font(args.header_font, logger)
+    if args.no_header:
+        logger.info("--no-header: ヘッダなしで A4 正規化のみ行います")
+    elif not font:
+        logger.warning("ヘッダを挿入できませんでした (フォント未検出)。A4 正規化のみ行います")
 
     created = 0
-    if len(bundle.pages) > 0:
-        bundle_path = args.output_dir / "bundled.pdf"
-        with bundle_path.open("wb") as fh:
-            bundle.write(fh)
-        created = 1
-        logger.info("結合PDF: %s (%dページ)", bundle_path.name, len(bundle.pages))
+    if finalize_bundle(
+        bundle, header_spans, args, logger, font, args.output_dir / "bundled.pdf"
+    ):
+        created += 1
+    chapter_count = 0
+    for chapter, writer in chapter_writers.items():
+        path = args.output_dir / chapter_filename(chapter, chapter_titles[chapter])
+        if finalize_bundle(writer, chapter_spans[chapter], args, logger, font, path):
+            chapter_count += 1
+    logger.info("章別PDF: %d件 (%s)", chapter_count, ", ".join(chapter_writers) or "なし")
 
     report = args.output_dir / "report.csv"
     write_report(report, results)
@@ -511,12 +557,13 @@ def main(argv: list[str] | None = None) -> int:
     for r in results:
         counts[r.status] = counts.get(r.status, 0) + 1
     logger.info(
-        "完了: 対象%d件 (ok=%d, skip=%d, error=%d), 結合PDF=%d",
+        "完了: 対象%d件 (ok=%d, skip=%d, error=%d), 全体PDF=%d, 章別PDF=%d",
         len(results),
         counts.get("ok", 0),
         counts.get("skip", 0),
         counts.get("error", 0),
         created,
+        chapter_count,
     )
     review_rows = [r for r in results if r.review]
     logger.info(

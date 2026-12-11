@@ -38,6 +38,15 @@ OCR テキストは PDF 内容ハッシュで `cache/ocr/{hash}.json` にキャ�
 
 使用ライブラリ: `requests`, `beautifulsoup4`, `pypdf`, `pypdfium2`, `pillow`, `reportlab`（`requirements.txt`）。OCR エンジンは外部の `tesseract-ocr` + `tesseract-ocr-jpn` が必要です。
 
+コード構成（第1段のリファクタリングで分割）:
+- `bundler.py` … CLI・レコード処理のオーケストレーション・入力読み込み
+- `ipa_site.py` … 年度表記の解釈と年度ページのPDFリンク解析
+- `fetcher.py` … キャッシュ付きHTTP取得
+- `page_locator.py` … 該当問のページ範囲判定（text / OCR / fallback / override）
+- `header.py` … A4正規化と確認ヘッダの描画
+- `outputs.py` … ファイル名・レコード結果・ログ・`report.csv`
+- `errors.py` … スキップ／取得失敗の例外型
+
 ヘッダフォントは日本語 TTF を探索して自動選択します（既定: `/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf`）。Noto Sans CJK の `.ttc` は CFF ベースのため `reportlab` の TTFont では扱えない点に注意してください。TTF が見つからない場合は CID フォント `HeiseiKakuGo-W5` にフォールバックします。`--header-font` または環境変数 `BUNDLER_HEADER_FONT` で明示指定も可能です。
 
 出力形式:

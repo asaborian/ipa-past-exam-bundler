@@ -30,7 +30,8 @@ sudo apt-get install tesseract-ocr tesseract-ocr-jpn
 ```
 
 `input.csv.example` をコピーして `input.csv` を作り、対象の行を書いてください。
-列の意味は [`input.csv.example`](input.csv.example) を参照してください。
+サンプルには SC / AP / FE や午後Ⅰ・午後Ⅱ、特別試験、スキップされる行など複数のパターンを載せています。
+各列にどんな値を書けるかは [`docs/INPUT_FORMAT.md`](docs/INPUT_FORMAT.md) を参照してください。
 
 ### 2. 実行
 

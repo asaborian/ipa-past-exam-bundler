@@ -26,8 +26,9 @@ from pathlib import Path
 from pypdf import PdfReader
 
 OCR_LANGS = "jpn"
-# OCR は「問」を「間」と誤認することがあるため両方を許容する
-_OCR_HEAD = re.compile(r"^([問間])\s*(\d{1,2})")
+# OCR は「問」を「間」や「癌」と、「1」を「]」や「l」と誤認することがある
+_OCR_HEAD = re.compile(r"^([問間癌])\s*([\d\]lI])")
+_OCR_DIGIT = {"]": "1", "l": "1", "I": "1"}
 _TEXT_HEAD = re.compile(r"^問\s*(\d+)$")
 
 # 問題冊子の末尾に付く「メモ用紙」「試験の注意書き」の検出用語
@@ -103,7 +104,9 @@ def ocr_headings(page_text: str, top_lines: int = 5) -> list[tuple[int, str, int
     heads: list[tuple[int, str, int]] = []
     for pos, line in enumerate(lines[:top_lines]):
         if m := _OCR_HEAD.match(line):
-            heads.append((int(m.group(2)), m.group(1), pos))
+            token = m.group(2)
+            num = int(_OCR_DIGIT.get(token, token))
+            heads.append((num, m.group(1), pos))
     return heads
 
 

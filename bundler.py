@@ -38,7 +38,7 @@ IPA_BASE = "https://www.ipa.go.jp/shiken/mondai-kaiotu/"
 PAGE_URL = "{base}{slug}.html"
 
 # 年度表記 -> (年度ページ slug, 期). 平成20年度以前は対象外。
-_SEASON_MARK = {"haru": "春期", "aki": "秋期", "oct": "10月"}
+_SEASON_MARK = {"haru": "春期", "aki": "秋期", "oct": "10月", "special": "特別試験"}
 
 # 試験区分が CBT に移行し、このページでは扱えない組み合わせ
 CBT_MOVED_KUBUN = {"FE", "SG"}
@@ -137,6 +137,10 @@ def parse_period(value: str) -> tuple[str, str]:
         heisei, season = int(m.group(1)), m.group(2)
         if heisei <= 20:
             raise SkipRecord("平成20年度以前はIPA公式サイト掲載対象外")
+        # 平成23年度春期は東日本大震災で中止となり、IPAは「特別試験」として実施した。
+        # CSV の「平成23年春」はこの特別試験を指す。
+        if heisei == 23 and season == "春":
+            return "2011h23", "special"
         return f"{1988 + heisei:04d}h{heisei:02d}", "haru" if season == "春" else "aki"
     if m := re.fullmatch(r"令和元年(春|秋)", s):
         return "2019h31", "haru" if m.group(1) == "春" else "aki"

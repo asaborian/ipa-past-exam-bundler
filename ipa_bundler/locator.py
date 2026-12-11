@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import shutil
 import subprocess
-import tempfile
 import unicodedata
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -25,7 +23,8 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-OCR_LANGS = "jpn"
+from .ocr import ocr_page_texts, tesseract_command
+
 # OCR は「問」を「間」や「癌」と、「1」を「]」や「l」と誤認することがある
 _OCR_HEAD = re.compile(r"^([問間癌])\s*([\d\]lI])")
 _OCR_DIGIT = {"]": "1", "l": "1", "I": "1"}
@@ -46,6 +45,8 @@ _TRAIL_MARKERS = (
 
 @dataclass
 class Location:
+    """該当問のページ範囲と判定結果。"""
+
     pages: list[int]  # 0-based
     method: str  # override / text / ocr / fallback
     confidence: str  # high / medium / low / manual / none
@@ -193,7 +194,7 @@ def _is_trailing_page(text: str) -> bool:
 def trim_trailing_pages(
     pages: list[int], texts: list[str], logger: logging.Logger, label: str
 ) -> tuple[list[int], int]:
-    """ selected range の末尾から非問題ページを除く（最低1ページは残す）。"""
+    """選択範囲の末尾から非問題ページを除く（最低1ページは残す）。"""
     kept = list(pages)
     removed = 0
     while len(kept) > 1 and 0 <= kept[-1] < len(texts) and _is_trailing_page(texts[kept[-1]]):
@@ -233,101 +234,6 @@ def prepend_answer_key(
         ",".join(str(i + 1) for i in key_pages),
     )
     return added + pages, key_pages
-
-
-def tesseract_command() -> str | None:
-    return os.environ.get("TESSERACT_CMD") or shutil.which("tesseract")
-
-
-def _render_pages(
-    pdf_path: Path, indices: list[int], dest: Path, dpi: int, logger: logging.Logger
-) -> None:
-    """指定ページだけを PNG にレンダリングする（pypdfium2 → pdftoppm の順に試行）。"""
-    try:
-        import pypdfium2 as pdfium
-
-        doc = pdfium.PdfDocument(str(pdf_path))
-        for i in indices:
-            doc[i].render(scale=dpi / 72).to_pil().save(dest / f"p-{i + 1:04d}.png")
-        return
-    except ImportError:
-        logger.info("pypdfium2 が無いため pdftoppm を使用します")
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("pypdfium2 での描画に失敗 (%s)、pdftoppm を試します", exc)
-
-    pdftoppm = shutil.which("pdftoppm")
-    if not pdftoppm:
-        raise RuntimeError("ページ描画ツールがありません (pypdfium2 または pdftoppm)")
-    for i in indices:
-        prefix = dest / f"p-{i + 1:04d}"
-        subprocess.run(
-            [
-                pdftoppm,
-                "-f",
-                str(i + 1),
-                "-l",
-                str(i + 1),
-                "-r",
-                str(dpi),
-                "-png",
-                "-singlefile",
-                str(pdf_path),
-                str(prefix),
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-
-
-def _read_ocr_text(img: Path, logger: logging.Logger) -> str:
-    cmd = tesseract_command()
-    if not cmd:
-        raise RuntimeError("tesseract が見つかりません (TESSERACT_CMD を指定可能)")
-    result = subprocess.run(
-        [cmd, str(img), "stdout", "-l", OCR_LANGS, "--psm", "6"],
-        capture_output=True,
-        text=True,
-        timeout=300,
-        env=os.environ.copy(),
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"tesseract 失敗: {result.stderr.strip()[:200]}")
-    return result.stdout
-
-
-def ocr_page_texts(
-    pdf_path: Path,
-    cache_dir: Path,
-    dpi: int,
-    logger: logging.Logger,
-) -> list[str]:
-    """ページごとの OCR テキストを返す（PDF 内容ハッシュでキャッシュ）。"""
-    digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{digest}.json"
-    data: dict[str, str] = {}
-    if cache_file.exists():
-        try:
-            data = json.loads(cache_file.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("OCRキャッシュ破損、再生成します: %s", exc)
-            data = {}
-
-    total = len(PdfReader(str(pdf_path)).pages)
-    missing = [i for i in range(total) if str(i) not in data]
-    if missing:
-        logger.info("OCR: %d ページを処理 (dpi=%d)", len(missing), dpi)
-        with tempfile.TemporaryDirectory() as td:
-            temp = Path(td)
-            _render_pages(pdf_path, missing, temp, dpi, logger)
-            for i in missing:
-                data[str(i)] = _read_ocr_text(temp / f"p-{i + 1:04d}.png", logger)
-        cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        logger.info("OCRキャッシュ保存: %s", cache_file.name)
-    else:
-        logger.info("OCRキャッシュ利用: %s", cache_file.name)
-    return [data.get(str(i), "") for i in range(total)]
 
 
 def _locate_question_uncached(

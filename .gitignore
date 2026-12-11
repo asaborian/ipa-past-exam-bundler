@@ -1,0 +1,11 @@
+*.csv
+!*.csv.example
+*.pdf
+output/
+dist/
+cache/
+.cache/
+__pycache__/
+*.pyc
+.env
+.env.*

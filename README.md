@@ -33,15 +33,26 @@ sudo apt-get install tesseract-ocr tesseract-ocr-jpn
 サンプルには SC / AP / FE や午後Ⅰ・午後Ⅱ、特別試験、スキップされる行など複数のパターンを載せています。
 各列にどんな値を書けるかは [`docs/INPUT_FORMAT.md`](docs/INPUT_FORMAT.md) を参照してください。
 
+次に `selection.json` に、処理したい行番号（ヘッダを除く1始まり）を書きます。
+最初から例が入っていますが、自分の `input.csv` に合わせて書き換えてください。
+
+```json
+{ "rows": [1, 2, 3, 5, 8] }
+```
+
+全行を対象にする場合は、このファイルを触らずに `--all` を使っても構いません。
+
 ### 2. 実行
 
 ```bash
 python3 bundler.py
 ```
 
+**既定では `selection.json` に書いた行だけを処理します。** 対象を増やしたい場合は準備の手順で `selection.json` を編集してください。
+
 最初は過去問PDFの取得とOCRに時間がかかります。2回目以降はローカルキャッシュを使うため高速です。
 
-全行を対象にする場合は `--all` を付けます。
+`selection.json` を編集せず全行を対象にする場合は `--all` を付けます。
 
 ```bash
 python3 bundler.py --all
@@ -64,15 +75,10 @@ python3 bundler.py --all
 
 ---
 
-## 対象を絞る・判定を修正する
+## 判定が外れたときの修正
 
-`selection.json` に対象行番号（ヘッダを除く1始まり）を書きます。指定がない行は処理しません。
-
-```json
-{ "rows": [17, 18, 31, 35, 88, 108] }
-```
-
-自動判定が外れた場合にだけ `page_overrides.json` でページ範囲を指定します。
+出力を見てページ範囲がおかしい場合にだけ `page_overrides.json` で範囲を指定します。
+（`selection.json` の対象行の指定は「使い方 → 準備」を参照してください。）
 キーは行番号、値はセクション（`qs` = 問題、`ans` = 解答例、`cmnt` = 採点講評）とページ範囲です。
 
 ```json

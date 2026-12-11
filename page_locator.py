@@ -51,12 +51,14 @@ class Location:
     confidence: str  # high / medium / low / manual / none
     review: str = ""
     trimmed: int = 0  # 末尾のメモ用紙・注意書きとして除外したページ数
+    key_page: bool = False  # 正解表ページ(1ページ目)を先頭に追加したか
 
     @property
     def detail(self) -> str:
         if not self.pages:
             return "0ページ"
         suffix = f" (末尾{self.trimmed}頁除外)" if self.trimmed else ""
+        suffix += " (+正解表p1)" if self.key_page else ""
         return f"{self.pages[0] + 1}-{self.pages[-1] + 1}{suffix}"
 
 
@@ -153,6 +155,21 @@ def trim_trailing_pages(
     if removed:
         logger.info("%s: 末尾のメモ用紙・注意書き %d ページを除外", label, removed)
     return kept, removed
+
+
+def prepend_answer_key(
+    pages: list[int], first_text: str, qnum: int, logger: logging.Logger
+) -> tuple[list[int], bool]:
+    """FE/SG の解答例は p1 に全問の正解表、p2以降に出題趣旨がある。
+
+    出題趣旨だけでは正解が分からないため、正解表ページを先頭に足す。
+    """
+    if not pages or 0 in pages:
+        return pages, False
+    if "正解" in first_text and ("問番号" in first_text or first_text.count("問") >= 3):
+        logger.info("問%d: 解答例p1の正解表を先頭に追加", qnum)
+        return [0] + pages, True
+    return pages, False
 
 
 def tesseract_command() -> str | None:
@@ -258,6 +275,7 @@ def locate_question(
     ocr_cache_dir: Path,
     ocr_dpi: int = 110,
     trim_trailing: bool = False,
+    answer_key: bool = False,
 ) -> Location:
     """該当問のページ範囲と判定方法を返す。失敗しても必ず Location を返す。"""
     reader = PdfReader(str(pdf_path))
@@ -271,11 +289,13 @@ def locate_question(
         pages = range_from_headings(heads, qnum, total)
         if pages:
             trimmed = 0
+            page_texts = pdf_page_texts(reader) if (trim_trailing or answer_key) else []
             if trim_trailing:
-                pages, trimmed = trim_trailing_pages(
-                    pages, pdf_page_texts(reader), logger, f"問{qnum}"
-                )
-            return Location(pages, "text", "high", trimmed=trimmed)
+                pages, trimmed = trim_trailing_pages(pages, page_texts, logger, f"問{qnum}")
+            key_page = False
+            if answer_key and page_texts:
+                pages, key_page = prepend_answer_key(pages, page_texts[0], qnum, logger)
+            return Location(pages, "text", "high", trimmed=trimmed, key_page=key_page)
         logger.info("テキスト層に問%d が無いため OCR に切り替え", qnum)
 
     if tesseract_command() is None:
@@ -318,14 +338,19 @@ def locate_question(
     trimmed = 0
     if trim_trailing:
         pages, trimmed = trim_trailing_pages(pages, texts, logger, f"問{qnum}")
+    key_page = False
+    if answer_key and texts:
+        pages, key_page = prepend_answer_key(pages, texts[0], qnum, logger)
 
     detected = {num for _, num, _, _ in ocr_heads}
     if char == "問" and pos < 3 and len(detected) >= 2:
-        return Location(pages, "ocr", "high", trimmed=trimmed)
+        return Location(pages, "ocr", "high", trimmed=trimmed, key_page=key_page)
     if char == "問" and pos < 3:
         return Location(
-            pages, "ocr", "medium", "OCR見出しが1件のみ / 境界を要確認", trimmed=trimmed
+            pages, "ocr", "medium", "OCR見出しが1件のみ / 境界を要確認",
+            trimmed=trimmed, key_page=key_page,
         )
     return Location(
-        pages, "ocr", "low", "OCR見出しの文字・位置が不確実 / 要確認", trimmed=trimmed
+        pages, "ocr", "low", "OCR見出しの文字・位置が不確実 / 要確認",
+        trimmed=trimmed, key_page=key_page,
     )

@@ -270,6 +270,7 @@ def build_record_pdf(
             ocr_cache_dir,
             ocr_dpi,
             trim_trailing=(kind == "qs"),
+            answer_key=(kind == "ans"),
         )
         if not location.pages:
             raise FetchError(f"{title}: 出力対象ページが0件")

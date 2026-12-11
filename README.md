@@ -44,32 +44,36 @@ OCR テキストは PDF 内容ハッシュで `cache/ocr/{hash}.json` にキャ�
 
 ```
 input.csv
-  → bundler.py（CLI・行ごとの進行）
-      → ipa_site.py（年度/問の解釈・PDFリンク特定）
-      → fetcher.py（キャッシュ付き取得）
-      → locator.py（問のページ範囲を判定）
-          → ocr.py（画像PDFのOCR。必要なときだけ）
-      → header.py / layout.py（ヘッダ描画・A4化）
-      → outputs.py（個別PDF・章別PDF・全体PDF・report.csv）
+  → bundler.py（ルートのエントリ）
+      → ipa_bundler/cli.py（CLI・行ごとの進行）
+          → ipa_site.py（年度/問の解釈・PDFリンク特定）
+          → fetcher.py（キャッシュ付き取得）
+          → locator.py（問のページ範囲を判定）
+              → ocr.py（画像PDFのOCR。必要なときだけ）
+          → header.py / layout.py（ヘッダ描画・A4化）
+          → outputs.py（個別PDF・章別PDF・全体PDF・report.csv）
 ```
+
+ルート直下に置くのは `bundler.py`（起動用）と設定・ドキュメントだけで、実装はすべて `ipa_bundler/` パッケージに入っています。`python3 bundler.py` で起動します。
 
 ### ファイルと責務
 
 | ファイル | 担当 | 担当しないこと |
 | --- | --- | --- |
-| `bundler.py` | CLI引数、CSV読み込み、行ごとの処理、レコードPDFの生成 | Web取得の詳細、ページ範囲判定の詳細 |
-| `ipa_site.py` | 年度表記→年度ページslug、FE/SGの対象外判定、PDFリンク解析 | CSVの `問` 列の解釈（→ `bundler.py`） |
-| `fetcher.py` | HTTP取得、ローカルキャッシュ、間隔制御・再試行 | 取得したPDFの内容解析 |
-| `locator.py` | 該当問の開始〜終了ページ判定、末尾除外、正解表追加、判定キャッシュ | OCRエンジンの実装（→ `ocr.py`）、描画 |
-| `ocr.py` | ページ描画とtesseract実行、OCRテキストのキャッシュ | どの問を探すかの判断 |
-| `header.py` | ヘッダ文字列の生成、日本語フォント選択、上部帯オーバーレイ | ページサイズ・回転の正規化（→ `layout.py`） |
-| `layout.py` | 全ページのA4化、回転の正規化、ヘッダのマージ | ヘッダ文字の内容 |
-| `outputs.py` | ファイル名生成、`Result`、 PDF書き出し、`report.csv` | ログ設定（→ `bundler.py`） |
-| `errors.py` | `SkipRecord` / `FetchError` | — |
+| `bundler.py` | エントリポイント（`ipa_bundler.cli.main` を呼ぶだけ） | 実処理 |
+| `ipa_bundler/cli.py` | CLI引数、CSV読み込み、行ごとの処理、レコードPDFの生成 | Web取得の詳細、ページ範囲判定の詳細 |
+| `ipa_bundler/ipa_site.py` | 年度表記→年度ページslug、FE/SGの対象外判定、PDFリンク解析 | CSVの `問` 列の解釈（→ `cli.py`） |
+| `ipa_bundler/fetcher.py` | HTTP取得、ローカルキャッシュ、間隔制御・再試行 | 取得したPDFの内容解析 |
+| `ipa_bundler/locator.py` | 該当問の開始〜終了ページ判定、末尾除外、正解表追加、判定キャッシュ | OCRエンジンの実装（→ `ocr.py`）、描画 |
+| `ipa_bundler/ocr.py` | ページ描画とtesseract実行、OCRテキストのキャッシュ | どの問を探すかの判断 |
+| `ipa_bundler/header.py` | ヘッダ文字列の生成、日本語フォント選択、上部帯オーバーレイ | ページサイズ・回転の正規化（→ `layout.py`） |
+| `ipa_bundler/layout.py` | 全ページのA4化、回転の正規化、ヘッダのマージ | ヘッダ文字の内容 |
+| `ipa_bundler/outputs.py` | ファイル名生成、`Result`、PDF書き出し、`report.csv` | ログ設定（→ `cli.py`） |
+| `ipa_bundler/errors.py` | `SkipRecord` / `FetchError` | — |
 
 `selection.json` は対象行、`page_overrides.json` は自動判定の例外補正です。両方ともCSV行番号（1始まり）をキーにします。
 
-※ 一時的に置いていた `page_locator.py`（互換ファサード）は、どのコードからも import されなかったため削除しました。`locator.py` / `ocr.py` を直接 import します。
+※ 一時的に置いていた `page_locator.py`（互換ファサード）は、どのコードからも import されなかったため削除済みです。
 
 ヘッダフォントは日本語 TTF を探索して自動選択します（既定: `/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf`）。Noto Sans CJK の `.ttc` は CFF ベースのため `reportlab` の TTFont では扱えない点に注意してください。TTF が見つからない場合は CID フォント `HeiseiKakuGo-W5` にフォールバックします。`--header-font` または環境変数 `BUNDLER_HEADER_FONT` で明示指定も可能です。
 

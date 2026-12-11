@@ -13,7 +13,7 @@ from pathlib import Path
 
 import requests
 
-from errors import FetchError
+from .errors import FetchError
 
 
 @dataclass

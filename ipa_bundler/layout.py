@@ -14,7 +14,7 @@ import logging
 from pypdf import Transformation
 from pypdf.generic import RectangleObject
 
-from header import HeaderSpec, make_overlay
+from .header import HeaderSpec, make_overlay
 
 # A4 縦 (pt)
 A4_W, A4_H = 595.276, 841.890

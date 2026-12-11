@@ -23,7 +23,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from ocr import ocr_page_texts, tesseract_command
+from .ocr import ocr_page_texts, tesseract_command
 
 # OCR は「問」を「間」や「癌」と、「1」を「]」や「l」と誤認することがある
 _OCR_HEAD = re.compile(r"^([問間癌])\s*([\d\]lI])")

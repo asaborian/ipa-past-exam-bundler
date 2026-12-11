@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from errors import SkipRecord
+from .errors import SkipRecord
 
 if TYPE_CHECKING:  # 実行時は import 不要（型ヒントのみ）
     from fetcher import Fetcher

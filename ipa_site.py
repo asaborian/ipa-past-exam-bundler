@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
@@ -62,17 +61,6 @@ def check_cbt_move(kubun: str, period: str) -> None:
     m = re.match(r"令和(\d+)年", period)
     if m and (int(m.group(1)), 0) >= CBT_MOVED_FROM:
         raise SkipRecord("令和5年度以降のFE/SGはCBT移行のため別サイト掲載")
-
-
-def parse_question(question: str) -> tuple[str, int]:
-    """'午後Ⅰ 問3' -> ('午後Ⅰ', 3)"""
-    s = unicodedata.normalize("NFKC", question or "").strip()
-    m = re.search(r"問\s*(\d+)", s)
-    if not m:
-        raise SkipRecord(f"問番号を解釈できません: {question!r}")
-    bu = s[: m.start()].strip()
-    bu = {"午後I": "午後Ⅰ", "午後II": "午後Ⅱ"}.get(bu, bu)
-    return bu, int(m.group(1))
 
 
 def _label_to_kind(label: str) -> str | None:

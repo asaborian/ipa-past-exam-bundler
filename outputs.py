@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""ファイル名・レコード結果・ログ・レポートなど出力周りのユーティリティ。"""
+"""ファイル名・レコード結果・PDF書き出し・レポートなど出力周りのユーティリティ。"""
 
 from __future__ import annotations
 
 import csv
 import logging
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -92,19 +91,3 @@ def write_report(path: Path, results: Iterable[Result]) -> None:
                     "review": r.review,
                 }
             )
-
-
-def configure_logging(output_dir: Path) -> logging.Logger:
-    """標準出力と run.log の両方へログを出すロガーを設定する。"""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    logger = logging.getLogger("bundler")
-    logger.setLevel(logging.INFO)
-    logger.handlers.clear()
-    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s")
-    sh = logging.StreamHandler(sys.stdout)
-    sh.setFormatter(fmt)
-    fh = logging.FileHandler(output_dir / "run.log", mode="w", encoding="utf-8")
-    fh.setFormatter(fmt)
-    logger.addHandler(sh)
-    logger.addHandler(fh)
-    return logger

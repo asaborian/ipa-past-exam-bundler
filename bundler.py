@@ -16,23 +16,26 @@ import argparse
 import csv
 import json
 import logging
+import re
+import sys
+import unicodedata
 from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
 
 from errors import FetchError, SkipRecord
 from fetcher import Fetcher
-from header import HeaderSpec, apply_print_layout, find_font
-from ipa_site import check_cbt_move, find_pdf_urls, parse_period, parse_question
+from header import HeaderSpec, find_font
+from ipa_site import check_cbt_move, find_pdf_urls, parse_period
+from layout import apply_print_layout
+from locator import locate_question
 from outputs import (
     Result,
     chapter_filename,
-    configure_logging,
     finalize_bundle,
     safe_filename,
     write_report,
 )
-from locator import locate_question
 
 
 def build_record_pdf(
@@ -118,6 +121,33 @@ def build_record_pdf(
     with dest.open("wb") as fh:
         writer.write(fh)
     return dest, "; ".join(page_info), "; ".join(detections), "; ".join(reviews), writer
+
+
+def _parse_question(question: str) -> tuple[str, int]:
+    """CSVの '問' 列を解釈して ('午後Ⅰ', 3) のように返す。"""
+    s = unicodedata.normalize("NFKC", question or "").strip()
+    m = re.search(r"問\s*(\d+)", s)
+    if not m:
+        raise SkipRecord(f"問番号を解釈できません: {question!r}")
+    bu = s[: m.start()].strip()
+    bu = {"午後I": "午後Ⅰ", "午後II": "午後Ⅱ"}.get(bu, bu)
+    return bu, int(m.group(1))
+
+
+def _configure_logging(output_dir: Path) -> logging.Logger:
+    """標準出力と run.log の両方へログを出すロガーを設定する。"""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger("bundler")
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s")
+    sh = logging.StreamHandler(sys.stdout)
+    sh.setFormatter(fmt)
+    fh = logging.FileHandler(output_dir / "run.log", mode="w", encoding="utf-8")
+    fh.setFormatter(fmt)
+    logger.addHandler(sh)
+    logger.addHandler(fh)
+    return logger
 
 
 def load_rows(path: Path) -> list[dict[str, str]]:
@@ -216,7 +246,7 @@ def _resolve_font(args, logger: logging.Logger) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
-    logger = configure_logging(args.output_dir)
+    logger = _configure_logging(args.output_dir)
     rows = load_rows(args.input)
     selected = load_selection(args.selection)
     overrides = load_page_overrides(args.page_overrides)
@@ -250,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             slug, season = parse_period(base.period)
             check_cbt_move(base.kubun, base.period)
-            bu, qnum = parse_question(base.question)
+            bu, qnum = _parse_question(base.question)
             urls = find_pdf_urls(fetcher, slug, season, base.kubun, bu)
             missing = [k for k in ("qs", "ans", "cmnt") if k not in urls]
             if missing:

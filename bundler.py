@@ -186,10 +186,20 @@ def _label_to_kind(label: str) -> str | None:
     return None
 
 
+_LINK_CACHE: dict[tuple[str, str, str, str], dict[str, str]] = {}
+
+
 def find_pdf_urls(
     fetcher: Fetcher, slug: str, season: str, kubun: str, bu: str
 ) -> dict[str, str]:
-    """年度ページを解析し、対象・期・試験区分の PDF URL を kind 別に返す。"""
+    """年度ページを解析し、対象・期・試験区分の PDF URL を kind 別に返す。
+
+    年度ページのBeautifulSoup解析は同じ組み合わせで何度も発生するため、
+    実行中は結果をキャッシュする。
+    """
+    key = (slug, season, kubun, bu)
+    if key in _LINK_CACHE:
+        return _LINK_CACHE[key]
     html_path = fetcher.get(
         PAGE_URL.format(base=IPA_BASE, slug=slug), "html", ".html"
     )
@@ -222,6 +232,7 @@ def find_pdf_urls(
                                 links[kind] = urljoin(IPA_BASE, a["href"])
                     inner = inner.find_next_sibling()
                 if links:
+                    _LINK_CACHE[key] = links
                     return links
             node = node.find_next_sibling()
 
@@ -247,10 +258,16 @@ def build_record_pdf(
     logger: logging.Logger,
     ocr_cache_dir: Path,
     ocr_dpi: int,
-) -> tuple[Path, str, str, str]:
+    font: str,
+    band: float,
+    size: float,
+    margin: float,
+    location_cache_dir: Path,
+) -> tuple[Path, str, str, str, PdfWriter]:
     """1レコード分の PDF を 過去問題 -> 解答例 -> 採点講評 の順で結合する。
 
-    戻り値: (出力パス, ページ情報, 判定方法, 要確認理由)
+    レイアウト適用・書き出しをここで1回だけ行い、結合用に writer も返す。
+    戻り値: (出力パス, ページ情報, 判定方法, 要確認理由, writer)
     """
     writer = PdfWriter()
     page_info: list[str] = []
@@ -271,6 +288,7 @@ def build_record_pdf(
             ocr_dpi,
             trim_trailing=(kind == "qs"),
             answer_key=(kind == "ans"),
+            location_cache_dir=location_cache_dir,
         )
         if not location.pages:
             raise FetchError(f"{title}: 出力対象ページが0件")
@@ -292,10 +310,26 @@ def build_record_pdf(
             f" / {location.review}" if location.review else "",
         )
 
+    spec = HeaderSpec(
+        row=row,
+        kubun=record["試験区分"],
+        period=record["出題年度期"],
+        question=record["問"],
+        title=record["タイトル"],
+    )
+    apply_print_layout(
+        writer,
+        [(0, len(writer.pages) - 1, spec)],
+        logger,
+        font,
+        band=band,
+        size=size,
+        margin=margin,
+    )
     dest = output_dir / safe_filename(row, record, bu, qnum)
     with dest.open("wb") as fh:
         writer.write(fh)
-    return dest, "; ".join(page_info), "; ".join(detections), "; ".join(reviews)
+    return dest, "; ".join(page_info), "; ".join(detections), "; ".join(reviews), writer
 
 
 def load_rows(path: Path) -> list[dict[str, str]]:
@@ -410,6 +444,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ocr-cache-dir", type=Path, default=Path("cache/ocr")
     )
+    parser.add_argument(
+        "--location-cache-dir", type=Path, default=Path("cache/locations"),
+        help="ページ範囲判定結果のキャッシュ",
+    )
     parser.add_argument("--ocr-dpi", type=int, default=110)
     parser.add_argument(
         "--no-header", action="store_true", help="結合PDFへの確認用ヘッダ挿入を無効化"
@@ -484,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
             pdf_paths = {
                 kind: fetcher.get(url, "pdf", ".pdf") for kind, url in urls.items()
             }
-            dest, pages, detection, review = build_record_pdf(
+            dest, pages, detection, review, record_writer = build_record_pdf(
                 row_no,
                 record,
                 bu,
@@ -495,36 +533,20 @@ def main(argv: list[str] | None = None) -> int:
                 logger,
                 args.ocr_cache_dir,
                 args.ocr_dpi,
-            )
-            spec = HeaderSpec(
-                row=row_no,
-                kubun=record["試験区分"],
-                period=record["出題年度期"],
-                question=record["問"],
-                title=record["タイトル"],
-            )
-
-            # 個別PDFにも結合PDFと同じレイアウトを適用（結合側では二重適用しない）
-            record_writer = PdfWriter()
-            record_writer.append(PdfReader(str(dest)))
-            apply_print_layout(
-                record_writer,
-                [(0, len(record_writer.pages) - 1, spec)],
-                logger,
                 font,
-                band=args.header_band,
-                size=args.header_size,
-                margin=args.print_margin,
+                args.header_band,
+                args.header_size,
+                args.print_margin,
+                args.location_cache_dir,
             )
-            with dest.open("wb") as fh:
-                record_writer.write(fh)
 
-            bundle.append(PdfReader(str(dest)))
+            # 既にレイアウト済みの writer を直接マージ（再読み込み・二重適用なし）
+            bundle.append(record_writer)
             chapter = record["章"]
             if chapter not in chapter_writers:
                 chapter_writers[chapter] = PdfWriter()
                 chapter_titles[chapter] = record["章タイトル"]
-            chapter_writers[chapter].append(PdfReader(str(dest)))
+            chapter_writers[chapter].append(record_writer)
 
             base.status = "ok"
             base.output = f"records/{dest.name}"

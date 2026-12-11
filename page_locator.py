@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import tempfile
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 
@@ -51,14 +51,16 @@ class Location:
     confidence: str  # high / medium / low / manual / none
     review: str = ""
     trimmed: int = 0  # 末尾のメモ用紙・注意書きとして除外したページ数
-    key_page: bool = False  # 正解表ページ(1ページ目)を先頭に追加したか
+    key_pages: list[int] = field(default_factory=list)  # 追加した正解表ページ(0-based)
 
     @property
     def detail(self) -> str:
         if not self.pages:
             return "0ページ"
         suffix = f" (末尾{self.trimmed}頁除外)" if self.trimmed else ""
-        suffix += " (+正解表p1)" if self.key_page else ""
+        if self.key_pages:
+            pages = ",".join(str(i + 1) for i in self.key_pages)
+            suffix += f" (+正解表p{pages})"
         return f"{self.pages[0] + 1}-{self.pages[-1] + 1}{suffix}"
 
 
@@ -86,15 +88,35 @@ def parse_page_range(spec: str | None, total: int) -> list[int]:
     return sorted(set(result)) or list(range(total))
 
 
-def text_headings(reader: PdfReader) -> list[tuple[int, int]]:
-    """テキスト層から (ページIndex, 問番号) を抽出する。"""
-    heads: list[tuple[int, int]] = []
-    for idx, page in enumerate(reader.pages):
-        try:
-            text = _norm(page.extract_text())
-        except Exception:  # noqa: BLE001
+def has_text_layer(reader: PdfReader) -> bool:
+    """先頭ページにフォントリソースがあるかでテキスト層の有無を簡易判定する。
+
+    画像PDFに対して pypdf の extract_text を走らせるのは非常に遅いため、
+    事前判定でスキップする。
+    """
+    for page in list(reader.pages)[:3]:
+        res = page.get("/Resources")
+        if res is None:
             continue
-        for line in text.splitlines():
+        try:
+            res = res.get_object()
+        except Exception:  # noqa: BLE001
+            pass
+        fonts = res.get("/Font") if hasattr(res, "get") else None
+        if fonts:
+            try:
+                if len(fonts.get_object()) > 0:
+                    return True
+            except Exception:  # noqa: BLE001
+                return True
+    return False
+
+
+def headings_from_texts(page_texts: list[str]) -> list[tuple[int, int]]:
+    """ページ別テキストから (ページIndex, 問番号) を抽出する。"""
+    heads: list[tuple[int, int]] = []
+    for idx, text in enumerate(page_texts):
+        for line in _norm(text).splitlines():
             if m := _TEXT_HEAD.match(line.strip()):
                 heads.append((idx, int(m.group(1))))
     return sorted(set(heads))
@@ -125,8 +147,33 @@ def range_from_headings(
     return list(range(start, end + 1))
 
 
-def pdf_page_texts(reader: PdfReader) -> list[str]:
-    """テキスト層のある PDF のページ別テキスト（取得不可なら空文字）。"""
+def pdf_page_texts(reader: PdfReader, pdf_path: Path) -> list[str]:
+    """テキスト層のある PDF のページ別テキスト（取得不可なら空文字）。
+
+    poppler の pdftotext が使える場合はこちらを使う（pypdf の Pure Python
+    テキスト抽出より圧倒的に速い）。無ければ pypdf にフォールバックする。
+    """
+    total = len(reader.pages)
+    pdftotext = shutil.which("pdftotext")
+    if pdftotext:
+        try:
+            result = subprocess.run(
+                [pdftotext, "-layout", str(pdf_path), "-"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=180,
+            )
+            if result.returncode == 0:
+                parts = result.stdout.split("\f")
+                if parts and parts[-1].strip() == "":
+                    parts = parts[:-1]
+                if len(parts) == total:
+                    return [_norm(t) for t in parts]
+        except Exception:  # noqa: BLE001 - フォールバックへ
+            pass
+
     out: list[str] = []
     for page in reader.pages:
         try:
@@ -157,19 +204,35 @@ def trim_trailing_pages(
     return kept, removed
 
 
-def prepend_answer_key(
-    pages: list[int], first_text: str, qnum: int, logger: logging.Logger
-) -> tuple[list[int], bool]:
-    """FE/SG の解答例は p1 に全問の正解表、p2以降に出題趣旨がある。
+def _is_answer_key_page(text: str) -> bool:
+    """「問番号／正解」の表が載っているページか。"""
+    return "正解" in text and ("問番号" in text or text.count("問") >= 3)
 
-    出題趣旨だけでは正解が分からないため、正解表ページを先頭に足す。
+
+def prepend_answer_key(
+    pages: list[int], page_texts: list[str], qnum: int, logger: logging.Logger
+) -> tuple[list[int], list[int]]:
+    """FE/SG の解答例は冒頭に全問の正解表、その後に出題趣旨がある。
+
+    出題趣旨だけでは正解が分からないため、正解表が複数ページに続く場合も
+    先頭から連続する正解表ページをすべて追加する。
     """
-    if not pages or 0 in pages:
-        return pages, False
-    if "正解" in first_text and ("問番号" in first_text or first_text.count("問") >= 3):
-        logger.info("問%d: 解答例p1の正解表を先頭に追加", qnum)
-        return [0] + pages, True
-    return pages, False
+    if not pages or not page_texts:
+        return pages, []
+    key_pages: list[int] = []
+    for idx, text in enumerate(page_texts):
+        if not _is_answer_key_page(text):
+            break
+        key_pages.append(idx)
+    if not key_pages:
+        return pages, []
+    added = [i for i in key_pages if i not in pages]
+    logger.info(
+        "問%d: 解答例の正解表ページ %s を追加",
+        qnum,
+        ",".join(str(i + 1) for i in key_pages),
+    )
+    return added + pages, key_pages
 
 
 def tesseract_command() -> str | None:
@@ -267,7 +330,7 @@ def ocr_page_texts(
     return [data.get(str(i), "") for i in range(total)]
 
 
-def locate_question(
+def _locate_question_uncached(
     pdf_path: Path,
     qnum: int,
     override: str | None,
@@ -277,25 +340,26 @@ def locate_question(
     trim_trailing: bool = False,
     answer_key: bool = False,
 ) -> Location:
-    """該当問のページ範囲と判定方法を返す。失敗しても必ず Location を返す。"""
+    """キャッシュを使わずに該当問のページ範囲を判定する。"""
     reader = PdfReader(str(pdf_path))
     total = len(reader.pages)
 
     if override:
         return Location(parse_page_range(override, total), "override", "manual", "手動指定")
 
-    heads = text_headings(reader)
+    # テキスト抽出は1PDFにつき1回だけ。画像PDFでは完全にスキップする。
+    page_texts = pdf_page_texts(reader, pdf_path) if has_text_layer(reader) else []
+    heads = headings_from_texts(page_texts)
     if heads:
         pages = range_from_headings(heads, qnum, total)
         if pages:
             trimmed = 0
-            page_texts = pdf_page_texts(reader) if (trim_trailing or answer_key) else []
             if trim_trailing:
                 pages, trimmed = trim_trailing_pages(pages, page_texts, logger, f"問{qnum}")
-            key_page = False
-            if answer_key and page_texts:
-                pages, key_page = prepend_answer_key(pages, page_texts[0], qnum, logger)
-            return Location(pages, "text", "high", trimmed=trimmed, key_page=key_page)
+            key_pages: list[int] = []
+            if answer_key:
+                pages, key_pages = prepend_answer_key(pages, page_texts, qnum, logger)
+            return Location(pages, "text", "high", trimmed=trimmed, key_pages=key_pages)
         logger.info("テキスト層に問%d が無いため OCR に切り替え", qnum)
 
     if tesseract_command() is None:
@@ -338,19 +402,74 @@ def locate_question(
     trimmed = 0
     if trim_trailing:
         pages, trimmed = trim_trailing_pages(pages, texts, logger, f"問{qnum}")
-    key_page = False
-    if answer_key and texts:
-        pages, key_page = prepend_answer_key(pages, texts[0], qnum, logger)
+    key_pages: list[int] = []
+    if answer_key:
+        pages, key_pages = prepend_answer_key(pages, texts, qnum, logger)
 
     detected = {num for _, num, _, _ in ocr_heads}
     if char == "問" and pos < 3 and len(detected) >= 2:
-        return Location(pages, "ocr", "high", trimmed=trimmed, key_page=key_page)
+        return Location(pages, "ocr", "high", trimmed=trimmed, key_pages=key_pages)
     if char == "問" and pos < 3:
         return Location(
             pages, "ocr", "medium", "OCR見出しが1件のみ / 境界を要確認",
-            trimmed=trimmed, key_page=key_page,
+            trimmed=trimmed, key_pages=key_pages,
         )
     return Location(
         pages, "ocr", "low", "OCR見出しの文字・位置が不確実 / 要確認",
-        trimmed=trimmed, key_page=key_page,
+        trimmed=trimmed, key_pages=key_pages,
     )
+
+
+def locate_question(
+    pdf_path: Path,
+    qnum: int,
+    override: str | None,
+    logger: logging.Logger,
+    ocr_cache_dir: Path,
+    ocr_dpi: int = 110,
+    trim_trailing: bool = False,
+    answer_key: bool = False,
+    location_cache_dir: Path | None = None,
+) -> Location:
+    """該当問のページ範囲と判定方法を返す（判定結果もキャッシュ）。"""
+    cache_file: Path | None = None
+    if location_cache_dir is not None and override is None:
+        digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
+        name = f"{digest}_q{qnum}_t{int(trim_trailing)}_k{int(answer_key)}_d{ocr_dpi}.json"
+        location_cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_file = location_cache_dir / name
+        if cache_file.exists():
+            try:
+                data = json.loads(cache_file.read_text(encoding="utf-8"))
+                logger.info("判定キャッシュ利用: %s", cache_file.name)
+                return Location(
+                    pages=data["pages"],
+                    method=data["method"],
+                    confidence=data["confidence"],
+                    review=data.get("review", ""),
+                    trimmed=data.get("trimmed", 0),
+                    key_pages=data.get("key_pages", []),
+                )
+            except Exception as exc:  # noqa: BLE001 - 破損時は再計算
+                logger.warning("判定キャッシュ破損、再計算します: %s", exc)
+
+    result = _locate_question_uncached(
+        pdf_path, qnum, override, logger, ocr_cache_dir,
+        ocr_dpi, trim_trailing, answer_key,
+    )
+    if cache_file is not None:
+        cache_file.write_text(
+            json.dumps(
+                {
+                    "pages": result.pages,
+                    "method": result.method,
+                    "confidence": result.confidence,
+                    "review": result.review,
+                    "trimmed": result.trimmed,
+                    "key_pages": result.key_pages,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    return result

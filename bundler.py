@@ -384,11 +384,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--header-font", type=Path, default=None, help="ヘッダ用日本語TTFのパス"
     )
-    parser.add_argument("--header-band", type=float, default=22.0, help="上部帯の高さ(pt)")
+    parser.add_argument("--header-band", type=float, default=14.0, help="上部帯の高さ(pt)")
     parser.add_argument("--header-size", type=float, default=8.0, help="ヘッダ文字サイズ(pt)")
     parser.add_argument(
-        "--print-margin", type=float, default=28.35,
-        help="用紙端から本文・ヘッダまでの余白(pt、既定10mm)",
+        "--print-margin", type=float, default=22.68,
+        help="用紙端からヘッダ帯までの距離(pt、既定8mm)",
     )
     parser.add_argument("--delay", type=float, default=1.5, help="リクエスト間隔(秒)")
     parser.add_argument("--force", action="store_true", help="キャッシュを無視して再取得")

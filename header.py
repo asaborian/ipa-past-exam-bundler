@@ -25,9 +25,9 @@ from reportlab.pdfgen import canvas
 
 # A4 縦 (pt)
 A4_W, A4_H = 595.276, 841.890
-# 既定の印刷余白 10mm = 28.35pt（用紙端からこの分だけ内側を使う）
-DEFAULT_MARGIN = 28.35
-HEADER_GAP = 10.0  # ヘッダ帯と本文の間隔 (pt)
+# ヘッダ帯の用紙端からの距離 8mm = 22.68pt（印刷不能域 5mm より内側）
+DEFAULT_MARGIN = 22.68
+HEADER_GAP = 0.0  # 原寸配置のため本文との間隔は不要（上部余白に重ねる）
 
 # 日本語 TTF の候補（CFF/OTC は reportlab の TTFont で扱えないため、TTF を優先）
 FONT_CANDIDATES = (
@@ -155,12 +155,15 @@ def apply_print_layout(
     spans: list[tuple[int, int, HeaderSpec]],
     logger: logging.Logger,
     font: str = "",
-    band: float = 22.0,
+    band: float = 14.0,
     size: float = 8.0,
     margin: float = DEFAULT_MARGIN,
 ) -> int:
     """全ページを A4 化し、ヘッダを描画したページ数を返す。
 
+    元コンテンツは縮小せず原寸のまま A4 の中央に配置する。ヘッダは元PDFの
+    上部余白に重ねるだけなので、本文・図表の文字サイズは変わらない。
+    A4 より大きなページのみ、収めるために縮小する。
     font が空文字の場合はヘッダを描画しないが、A4 正規化は必ず行う。
     """
     lookup: dict[int, HeaderSpec] = {}
@@ -169,21 +172,24 @@ def apply_print_layout(
             lookup[idx] = spec
 
     header_on = bool(font)
-    avail_w = A4_W - 2 * margin
-    avail_h = A4_H - 2 * margin - (band + HEADER_GAP if header_on else 0)
-    content_top = A4_H - margin - (band + HEADER_GAP if header_on else 0)
-
     drawn = 0
+    shrunk = 0
     for idx, page in enumerate(bundle.pages):
         src_w, src_h = _normalize_rotation(page)
-        scale = min(avail_w / src_w, avail_h / src_h)
-        tx = margin + (avail_w - scale * src_w) / 2
-        ty = content_top - scale * src_h
-        page.add_transformation(Transformation().scale(scale).translate(tx, ty))
+        scale = 1.0
+        if src_w > A4_W or src_h > A4_H:
+            scale = min(A4_W / src_w, A4_H / src_h)
+            shrunk += 1
+        tx = (A4_W - scale * src_w) / 2
+        ty = (A4_H - scale * src_h) / 2
+        if scale != 1.0 or tx or ty:
+            page.add_transformation(Transformation().scale(scale).translate(tx, ty))
         _set_a4_boxes(page)
 
         spec = lookup.get(idx)
         if header_on and spec is not None:
             page.merge_page(_overlay(spec, band, margin, font, size).pages[0])
             drawn += 1
+    if shrunk:
+        logger.info("A4 を超える元サイズのため %d ページのみ縮小しました", shrunk)
     return drawn

@@ -183,6 +183,64 @@ def load_page_overrides(path: Path | None) -> dict[str, dict[str, str]]:
     return result
 
 
+def _record_fingerprint(record: dict[str, str]) -> str:
+    """行番号のずれを検出するためのレコード指紋（試験区分|出題年度期|問）。"""
+    return "|".join(
+        (record.get(k) or "").strip() for k in ("試験区分", "出題年度期", "問")
+    )
+
+
+def _load_fingerprints(path: Path | None, key: str) -> dict[int, str]:
+    """{'31': 'SC|...'} 形式の指紋を {行番号: 指紋} で読み込む（任意指定）。"""
+    if path is None or not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    raw = data.get(key, {}) if isinstance(data, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[int, str] = {}
+    for row, value in raw.items():
+        try:
+            result[int(row)] = str(value)
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
+def load_selection_fingerprints(path: Path | None) -> dict[int, str]:
+    """selection.json の "fingerprints"（行番号→指紋）を読み込む。"""
+    return _load_fingerprints(path, "fingerprints")
+
+
+def load_page_overrides_fingerprints(path: Path | None) -> dict[int, str]:
+    """page_overrides.json の "_fingerprints"（行番号→指紋）を読み込む。"""
+    return _load_fingerprints(path, "_fingerprints")
+
+
+def _check_fingerprints(
+    rows: list[dict[str, str]],
+    fingerprints: dict[int, str],
+    label: str,
+    logger: logging.Logger,
+) -> None:
+    """行番号と指紋の対応を確認し、不一致を警告する（対象行自体は変えない）。"""
+    for row_no in sorted(fingerprints):
+        expected = fingerprints[row_no]
+        if not 1 <= row_no <= len(rows):
+            logger.warning(
+                "%s の指紋: 行%d はCSVの範囲外です（%s）",
+                label, row_no, expected,
+            )
+            continue
+        actual = _record_fingerprint(rows[row_no - 1])
+        if actual != expected:
+            logger.warning(
+                "%s の指紋不一致（行%d）: 指定=%s / 現在=%s。"
+                "CSVの行がずれている可能性があります",
+                label, row_no, expected, actual,
+            )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=Path("input.csv"))
@@ -264,6 +322,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.all:
         selected = set(range(1, len(rows) + 1))
         logger.warning("--all 指定: 全 %d 行を対象にします", len(rows))
+    if not args.all:
+        _check_fingerprints(
+            rows,
+            load_selection_fingerprints(args.selection),
+            "selection.json",
+            logger,
+        )
+    _check_fingerprints(
+        rows,
+        load_page_overrides_fingerprints(args.page_overrides),
+        "page_overrides.json",
+        logger,
+    )
 
     fetcher = Fetcher(args.cache_dir, args.delay, args.force, logger)
     font = _resolve_font(args, logger)

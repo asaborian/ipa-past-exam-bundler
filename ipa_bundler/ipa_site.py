@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from .errors import SkipRecord
+from .errors import FetchError, SkipRecord
 
 if TYPE_CHECKING:  # 実行時は import 不要（型ヒントのみ）
     from fetcher import Fetcher
@@ -118,6 +118,8 @@ def find_pdf_urls(
                     return links
             node = node.find_next_sibling()
 
-    raise SkipRecord(
+    # 対象外のスキップではなくエラーとして報告する
+    # （サイト構造の変更や試験区分コードの誤りに気づけるように）。
+    raise FetchError(
         f"該当PDFが見つからない (slug={slug}, 期={marker}, 区分={kubun}, 午後={bu})"
     )

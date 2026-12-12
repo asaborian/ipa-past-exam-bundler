@@ -1,17 +1,25 @@
 """cli の CSV/JSON 読み込み・問解釈・引数定義のテスト。"""
 
+import csv
+import json
 import logging
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ipa_bundler.cli import (
     _build_parser,
+    _check_fingerprints,
     _cleanup_old_outputs,
     _parse_question,
+    _record_fingerprint,
     load_page_overrides,
+    load_page_overrides_fingerprints,
     load_rows,
     load_selection,
+    load_selection_fingerprints,
+    main,
 )
 from ipa_bundler.errors import SkipRecord
 
@@ -179,6 +187,107 @@ class ParserTests(unittest.TestCase):
         self.assertFalse(args.no_header)
         self.assertFalse(args.force)
         self.assertIsNone(args.header_font)
+
+
+class FingerprintTests(unittest.TestCase):
+    RECORD = {"試験区分": " SC ", "出題年度期": "令和6年春", "問": "午後 問1"}
+
+    def test_fingerprint_format_strips_whitespace(self):
+        self.assertEqual(
+            _record_fingerprint(self.RECORD), "SC|令和6年春|午後 問1"
+        )
+
+    def test_load_selection_fingerprints(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "selection.json"
+            path.write_text(
+                json.dumps(
+                    {"rows": [31], "fingerprints": {"31": "SC|令和6年春|午後 問1"}},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                load_selection_fingerprints(path), {31: "SC|令和6年春|午後 問1"}
+            )
+            # fingerprints が無ければ空
+            path.write_text('{"rows": [1]}', encoding="utf-8")
+            self.assertEqual(load_selection_fingerprints(path), {})
+        self.assertEqual(load_selection_fingerprints(None), {})
+        self.assertEqual(load_selection_fingerprints(Path("absent.json")), {})
+
+    def test_load_page_overrides_fingerprints(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "page_overrides.json"
+            path.write_text(
+                json.dumps(
+                    {"_fingerprints": {"31": "SC|令和6年春|午後 問1"}, "31": "3-12"},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                load_page_overrides_fingerprints(path),
+                {31: "SC|令和6年春|午後 問1"},
+            )
+        self.assertEqual(load_page_overrides_fingerprints(None), {})
+
+    def test_check_matching_fingerprint_is_silent(self):
+        logger = mock.Mock()
+        rows = [self.RECORD]
+        _check_fingerprints(rows, {1: "SC|令和6年春|午後 問1"}, "selection.json", logger)
+        logger.warning.assert_not_called()
+
+    def test_check_mismatch_and_out_of_range_warn(self):
+        logger = mock.Mock()
+        rows = [self.RECORD]
+        _check_fingerprints(
+            rows,
+            {1: "XX|令和6年春|午後 問1", 9: "SC|令和6年春|午後 問1"},
+            "selection.json",
+            logger,
+        )
+        self.assertEqual(logger.warning.call_count, 2)
+        messages = " ".join(str(c) for c in logger.warning.call_args_list)
+        self.assertIn("指紋不一致", messages)
+        self.assertIn("範囲外", messages)
+        # 1件目の引数は (書式, label, 行番号, 指定値, 現在値)
+        self.assertEqual(logger.warning.call_args_list[0].args[2], 1)
+        self.assertEqual(logger.warning.call_args_list[1].args[2], 9)
+
+
+class MainFingerprintTests(unittest.TestCase):
+    def test_mismatch_warns_in_log_and_processing_continues(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            (td_path / "input.csv").write_text(
+                "試験区分,出題年度期,問,タイトル\nSV,平成19年春,午後Ⅰ 問1,旧問題\n",
+                encoding="utf-8-sig",
+            )
+            (td_path / "selection.json").write_text(
+                json.dumps(
+                    {"rows": [1], "fingerprints": {"1": "XX|令和6年春|午後 問1"}},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            rc = main([
+                "--input", str(td_path / "input.csv"),
+                "--selection", str(td_path / "selection.json"),
+                "--page-overrides", str(td_path / "absent.json"),
+                "--output-dir", str(td_path / "out"),
+                "--cache-dir", str(td_path / "cache"),
+            ])
+
+            self.assertEqual(rc, 0)  # 対象外スキップのみでエラーなし
+            log = (td_path / "out" / "run.log").read_text(encoding="utf-8")
+            self.assertIn("指紋不一致", log)
+            with (td_path / "out" / "report.csv").open(
+                encoding="utf-8-sig", newline=""
+            ) as fh:
+                report = list(csv.DictReader(fh))
+            self.assertEqual(report[0]["status"], "skip")
 
 
 if __name__ == "__main__":

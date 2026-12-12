@@ -1,9 +1,17 @@
-"""ipa_site の年度表記解釈と CBT 移行判定のテスト。"""
+"""ipa_site の年度表記解釈・CBT移行判定・PDFリンク探索のテスト。"""
 
+import tempfile
 import unittest
+from pathlib import Path
 
-from ipa_bundler.errors import SkipRecord
-from ipa_bundler.ipa_site import _label_to_kind, check_cbt_move, parse_period
+from ipa_bundler import ipa_site
+from ipa_bundler.errors import FetchError, SkipRecord
+from ipa_bundler.ipa_site import (
+    _label_to_kind,
+    check_cbt_move,
+    find_pdf_urls,
+    parse_period,
+)
 
 
 class ParsePeriodTests(unittest.TestCase):
@@ -70,6 +78,61 @@ class LabelToKindTests(unittest.TestCase):
     def test_unknown_label(self):
         self.assertIsNone(_label_to_kind("出題趣旨"))
         self.assertIsNone(_label_to_kind(""))
+
+
+class _FakeFetcher:
+    def __init__(self, html: str, td: str):
+        self.html = html
+        self.path = Path(td) / "page.html"
+
+    def get(self, url, subdir, ext):
+        self.path.write_text(self.html, encoding="utf-8")
+        return self.path
+
+
+class FindPdfUrlsTests(unittest.TestCase):
+    def setUp(self):
+        ipa_site._LINK_CACHE.clear()
+
+    def _find(self, html: str, td: str, kubun="SC", season="haru", slug="test2024"):
+        return find_pdf_urls(_FakeFetcher(html, td), slug, season, kubun, "午後")
+
+    def test_finds_pdf_urls_in_season_section(self):
+        html = """<html><body>
+        <h3>2024年春期</h3>
+        <h4>高度情報処理技術者（SC）</h4>
+        <dl><dt>午後</dt><dd>
+          <a href="qs.pdf">問題冊子</a>
+          <a href="ans.pdf">解答例</a>
+          <a href="cmnt.pdf">採点講評</a>
+        </dd></dl>
+        <h3>2024年秋期</h3>
+        </body></html>"""
+        with tempfile.TemporaryDirectory() as td:
+            links = self._find(html, td)
+        base = "https://www.ipa.go.jp/shiken/mondai-kaiotu/"
+        self.assertEqual(
+            links,
+            {"qs": base + "qs.pdf", "ans": base + "ans.pdf", "cmnt": base + "cmnt.pdf"},
+        )
+
+    def test_not_found_is_fetch_error_not_skip(self):
+        # 対象外スキップではなくエラーとして表面化させる
+        # （サイト構造の変更や区分コードの誤りに気づけるように）。
+        cases = {
+            "season section missing": (
+                "<h3>2024年秋期</h3><h4>x（SC）</h4>", "SC", "haru"
+            ),
+            "kubun missing": (
+                "<h3>2024年春期</h3><h4>x（AP）</h4>"
+                "<dl><dt>午後</dt><dd><a href='q.pdf'>問題冊子</a></dd></dl>",
+                "SC", "haru",
+            ),
+        }
+        for name, (html, kubun, season) in cases.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as td:
+                with self.assertRaises(FetchError):
+                    self._find(html, td, kubun=kubun, season=season)
 
 
 if __name__ == "__main__":

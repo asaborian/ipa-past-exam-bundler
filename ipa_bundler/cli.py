@@ -221,15 +221,24 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _cleanup_old_outputs(output_dir: Path, logger: logging.Logger) -> None:
-    """前回実行の個別PDFを片付ける（CSV変更時の残骸も消す）。"""
+    """前回実行の成果物を片付ける（対象行の変更時の残骸も消す）。
+
+    bundled.pdf と章別PDFも前回実行の成果物として消す。対象行が前回の実行と
+    異なると、再生成されない章の古いPDFが残り、別々の実行結果が混ざってしまう。
+    """
     records_dir = output_dir / "records"
     records_dir.mkdir(parents=True, exist_ok=True)
-    for stale in records_dir.glob("*.pdf"):
+    for stale in sorted(records_dir.glob("*.pdf")):
         stale.unlink()
         logger.info("旧個別PDFを削除: records/%s", stale.name)
-    for old in output_dir.glob("[0-9][0-9][0-9]_*.pdf"):
+    for old in sorted(output_dir.glob("[0-9][0-9][0-9]_*.pdf")):
         old.unlink()
         logger.info("旧個別PDFを削除: %s", old.name)
+    stale_bundles = [output_dir / "bundled.pdf", *sorted(output_dir.glob("第*.pdf"))]
+    for old in stale_bundles:
+        if old.is_file():
+            old.unlink()
+            logger.info("旧結合PDFを削除: %s", old.name)
 
 
 def _resolve_font(args, logger: logging.Logger) -> str:

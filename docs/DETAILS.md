@@ -43,7 +43,7 @@ README では省略した、実装の細かい話をここにまとめていま�
 | `--selection` | `selection.json` | 対象行の指定 |
 | `--page-overrides` | `page_overrides.json` | ページ範囲の手動修正 |
 | `--all` | なし | 全行を対象にする |
-| `--output-dir` | `output` | 出力先（個別PDF・全体PDF・章別PDF・`report.csv`・`run.log`） |
+| `--output-dir` | `output` | 出力先（個別PDF・全体PDF・章別PDF・`report.csv`・`run.log`）。実行時に前回生成されたPDFが削除される点は README「3. 出力」を参照 |
 | `--cache-dir` | `cache` | HTML/PDFのキャッシュ先 |
 | `--ocr-cache-dir` | `cache/ocr` | OCRテキストのキャッシュ先 |
 | `--location-cache-dir` | `cache/locations` | 判定結果のキャッシュ先 |

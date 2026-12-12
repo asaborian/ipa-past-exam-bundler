@@ -1,11 +1,13 @@
 """cli の CSV/JSON 読み込み・問解釈・引数定義のテスト。"""
 
+import logging
 import tempfile
 import unittest
 from pathlib import Path
 
 from ipa_bundler.cli import (
     _build_parser,
+    _cleanup_old_outputs,
     _parse_question,
     load_page_overrides,
     load_rows,
@@ -94,6 +96,39 @@ class LoadRowsTests(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0]["試験区分"], "SC")
             self.assertEqual(rows[1]["問"], "午後 問2")
+
+
+class CleanupOldOutputsTests(unittest.TestCase):
+    def _write(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"%PDF-fake")
+        return path
+
+    def test_removes_stale_bundle_and_chapter_pdfs(self):
+        # 対象行を変えて再実行したとき、前回実行の結合PDFが残って
+        # 別々の実行結果が混ざらないこと（ツールが生成するファイルだけ消す）。
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            self._write(out / "records" / "017_SC_x.pdf")
+            self._write(out / "bundled.pdf")
+            self._write(out / "第1章_認証とアクセスコントロール.pdf")
+            self._write(out / "第9章_運用時のセキュリティ.pdf")
+            memo = self._write(out / "メモ.pdf")
+
+            _cleanup_old_outputs(out, logging.getLogger("test"))
+
+            self.assertEqual(list((out / "records").glob("*.pdf")), [])
+            self.assertFalse((out / "bundled.pdf").exists())
+            self.assertEqual(list(out.glob("第*.pdf")), [])
+            self.assertTrue(memo.exists())
+
+    def test_creates_records_dir_when_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "output"
+
+            _cleanup_old_outputs(out, logging.getLogger("test"))
+
+            self.assertTrue((out / "records").is_dir())
 
 
 class ParserTests(unittest.TestCase):

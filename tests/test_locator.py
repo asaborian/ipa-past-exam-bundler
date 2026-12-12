@@ -12,10 +12,12 @@ from unittest import mock
 
 from pypdf import PdfWriter
 
+from ipa_bundler import locator as locator_module
 from ipa_bundler.locator import (
     _LOCATION_CACHE_VERSION,
     Location,
     _is_answer_key_page,
+    _locate_question_uncached,
     _is_trailing_page,
     headings_from_texts,
     locate_question,
@@ -220,6 +222,45 @@ class LocateQuestionCacheTests(unittest.TestCase):
             self.assertEqual(len(names), 1)
             self.assertIn("_q10_", names[0])
             self.assertIn(f"_v{_LOCATION_CACHE_VERSION}.json", names[0])
+
+
+class OcrEarlyExitTests(unittest.TestCase):
+    def test_stops_ocr_after_next_heading(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pdf = td_path / "sample.pdf"
+            writer = PdfWriter()
+            for _ in range(8):
+                writer.add_blank_page(595, 842)
+            with pdf.open("wb") as fh:
+                writer.write(fh)
+
+            page_texts = {
+                0: "問1", 1: "本文", 2: "問2", 3: "本文",
+                4: "本文", 5: "問3", 6: "本文", 7: "本文",
+            }
+            processed: list[int] = []
+
+            def fake_ocr(pdf_path, cache_dir, dpi, logger, workers=1, stop_after=None):
+                texts = [""] * 8
+                for i in range(8):
+                    processed.append(i)
+                    texts[i] = page_texts[i]
+                    if stop_after is not None and stop_after(i, texts[i]):
+                        break
+                return texts
+
+            with mock.patch.object(
+                locator_module, "tesseract_command", return_value="fake"
+            ), mock.patch.object(locator_module, "ocr_page_texts", fake_ocr):
+                loc = _locate_question_uncached(
+                    pdf, 2, None, LOGGER, td_path / "ocr"
+                )
+
+            # 問3 の見出し(5ページ)を見た時点で停止し、残りはOCRしない
+            self.assertEqual(processed, [0, 1, 2, 3, 4, 5])
+            self.assertEqual(loc.pages, [2, 3, 4])
+            self.assertEqual((loc.method, loc.confidence), ("ocr", "high"))
 
 
 if __name__ == "__main__":

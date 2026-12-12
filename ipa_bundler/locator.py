@@ -280,8 +280,22 @@ def _locate_question_uncached(
             "tesseract が利用できず OCR 不可 (冊子全体を採用)",
         )
 
+    seen: list[tuple[int, int]] = []
+
+    def _stop_after(idx: int, text: str) -> bool:
+        # 対象問と次の問の見出しを見つけたら、範囲が確定するので残りのOCRを省略する
+        for num, _char, _pos in ocr_headings(text):
+            seen.append((idx, num))
+        starts = [i for i, n in seen if n == qnum]
+        if not starts:
+            return False
+        return any(i > starts[0] and n != qnum for i, n in seen)
+
     try:
-        texts = ocr_page_texts(pdf_path, ocr_cache_dir, ocr_dpi, logger, workers=jobs)
+        texts = ocr_page_texts(
+            pdf_path, ocr_cache_dir, ocr_dpi, logger,
+            workers=jobs, stop_after=_stop_after,
+        )
     except Exception as exc:  # noqa: BLE001
         return Location(
             list(range(total)),

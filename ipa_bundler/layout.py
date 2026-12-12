@@ -65,6 +65,8 @@ def apply_print_layout(
     header_on = bool(font)
     drawn = 0
     shrunk = 0
+    # 同一仕様のヘッダはページごとに作り直さず使い回す
+    overlays: dict[tuple[str, float, float, str, float], object] = {}
     for idx, page in enumerate(bundle.pages):
         src_w, src_h = _normalize_rotation(page)
         scale = 1.0
@@ -80,7 +82,12 @@ def apply_print_layout(
 
         spec = lookup.get(idx)
         if header_on and spec is not None:
-            page.merge_page(make_overlay(spec, band, margin, font, size).pages[0])
+            key = (spec.text(), band, margin, font, size)
+            overlay = overlays.get(key)
+            if overlay is None:
+                overlay = make_overlay(spec, band, margin, font, size).pages[0]
+                overlays[key] = overlay
+            page.merge_page(overlay)
             drawn += 1
     if shrunk:
         logger.info("A4 を超える元サイズのため %d ページのみ縮小しました", shrunk)

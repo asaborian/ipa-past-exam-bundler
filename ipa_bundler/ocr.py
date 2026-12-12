@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
@@ -102,8 +103,13 @@ def ocr_page_texts(
     dpi: int,
     logger: logging.Logger,
     workers: int = 1,
+    stop_after: Callable[[int, str], bool] | None = None,
 ) -> list[str]:
-    """ページごとの OCR テキストを返す（PDF 内容ハッシュと DPI でキャッシュ）。"""
+    """ページごとの OCR テキストを返す（PDF 内容ハッシュと DPI でキャッシュ）。
+
+    stop_after を渡すと、OCRしたページに対して順に評価し True が返った時点で
+    早期終了する（残りのページは空文字。途中結果はキャッシュされ、次回再開する）。
+    """
     digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{digest}_d{dpi}.json"
@@ -123,13 +129,26 @@ def ocr_page_texts(
     missing = [i for i in range(total) if str(i) not in data]
     if missing:
         logger.info("OCR: %d ページを処理 (dpi=%d)", len(missing), dpi)
+    processed = False
+    pending = missing
+    batch_size = max(4, workers * 2)
+    while pending:
+        batch = pending[:batch_size]
+        pending = pending[len(batch) :]
         with tempfile.TemporaryDirectory() as td:
             temp = Path(td)
-            _render_pages(pdf_path, missing, temp, dpi, logger)
-            images = [temp / f"p-{i + 1:04d}.png" for i in missing]
-            for i, text in zip(missing, _ocr_rendered_pages(images, logger, workers)):
+            _render_pages(pdf_path, batch, temp, dpi, logger)
+            images = [temp / f"p-{i + 1:04d}.png" for i in batch]
+            for i, text in zip(batch, _ocr_rendered_pages(images, logger, workers)):
                 data[str(i)] = text
+        processed = True
+        # 途中結果を保存し、早期終了しても次回続きから再開できるようにする
         cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if stop_after is not None and any(
+            stop_after(i, data[str(i)]) for i in batch
+        ):
+            break
+    if processed:
         logger.info("OCRキャッシュ保存: %s", cache_file.name)
     else:
         logger.info("OCRキャッシュ利用: %s", source_file.name)

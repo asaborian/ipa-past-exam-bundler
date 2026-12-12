@@ -140,5 +140,46 @@ class OcrPageTextsCacheTests(unittest.TestCase):
             self.assertGreaterEqual(state["max_active"], 2)
 
 
+    def test_stop_after_skips_remaining_pages_and_resumes_later(self):
+        with tempfile.TemporaryDirectory() as td:
+            pdf = self._make_pdf(td, pages=10)
+            cache_dir = Path(td) / "ocr"
+            rendered: list[int] = []
+
+            def render(pdf_path, indices, dest, dpi, logger):
+                rendered.extend(indices)
+                for i in indices:
+                    (Path(dest) / f"p-{i + 1:04d}.png").write_bytes(b"png")
+
+            def read(img, logger):
+                return f"text-{Path(img).name}"
+
+            with mock.patch.object(ocr_module, "_render_pages", render), \
+                    mock.patch.object(ocr_module, "_read_ocr_text", read):
+                # workers=1 のバッチは4ページ。3ページ目で停止条件を満たす。
+                texts = ocr_page_texts(
+                    pdf, cache_dir, 110, LOGGER,
+                    stop_after=lambda idx, text: idx == 3,
+                )
+
+            self.assertEqual(rendered, [0, 1, 2, 3])
+            self.assertEqual(texts[:4], [f"text-p-{i:04d}.png" for i in range(1, 5)])
+            self.assertEqual(texts[4:], [""] * 6)
+
+            digest = self._digest(pdf)
+            cached = json.loads(
+                (cache_dir / f"{digest}_d110.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(sorted(cached.keys(), key=int), ["0", "1", "2", "3"])
+
+            # 続きは前回の途中結果から再開する
+            rendered.clear()
+            with mock.patch.object(ocr_module, "_render_pages", render), \
+                    mock.patch.object(ocr_module, "_read_ocr_text", read):
+                full = ocr_page_texts(pdf, cache_dir, 110, LOGGER)
+            self.assertEqual(rendered, [4, 5, 6, 7, 8, 9])
+            self.assertTrue(all(full))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,9 @@ from pypdf import PdfReader
 
 OCR_LANGS = "jpn"
 
+# DPIを含まない旧キャッシュ形式を引き継ぐ際の既定DPI
+_LEGACY_CACHE_DPI = 110
+
 
 def tesseract_command() -> str | None:
     """実行する tesseract のパス（環境変数で上書き可能）。"""
@@ -86,14 +89,18 @@ def ocr_page_texts(
     dpi: int,
     logger: logging.Logger,
 ) -> list[str]:
-    """ページごとの OCR テキストを返す（PDF 内容ハッシュでキャッシュ）。"""
+    """ページごとの OCR テキストを返す（PDF 内容ハッシュと DPI でキャッシュ）。"""
     digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"{digest}.json"
+    cache_file = cache_dir / f"{digest}_d{dpi}.json"
+    source_file = cache_file
+    if not source_file.exists() and dpi == _LEGACY_CACHE_DPI:
+        # 旧形式（DPIなし）のキャッシュは既定DPIで作成されたものとして引き継ぐ
+        source_file = cache_dir / f"{digest}.json"
     data: dict[str, str] = {}
-    if cache_file.exists():
+    if source_file.exists():
         try:
-            data = json.loads(cache_file.read_text(encoding="utf-8"))
+            data = json.loads(source_file.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001
             logger.warning("OCRキャッシュ破損、再生成します: %s", exc)
             data = {}
@@ -110,5 +117,5 @@ def ocr_page_texts(
         cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         logger.info("OCRキャッシュ保存: %s", cache_file.name)
     else:
-        logger.info("OCRキャッシュ利用: %s", cache_file.name)
+        logger.info("OCRキャッシュ利用: %s", source_file.name)
     return [data.get(str(i), "") for i in range(total)]

@@ -1,0 +1,107 @@
+"""ocr_page_texts のキャッシュ（DPIキー・旧形式引き継ぎ）のテスト。
+
+レンダリングと tesseract 呼び出しを差し替えるため、実PDFや
+tesseract がなくても実行できます。
+"""
+
+import hashlib
+import json
+import logging
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from pypdf import PdfWriter
+
+from ipa_bundler import ocr as ocr_module
+from ipa_bundler.ocr import ocr_page_texts
+
+LOGGER = logging.getLogger("test")
+
+
+class OcrPageTextsCacheTests(unittest.TestCase):
+    def _make_pdf(self, td: str) -> Path:
+        pdf = Path(td) / "sample.pdf"
+        writer = PdfWriter()
+        writer.add_blank_page(595, 842)
+        writer.add_blank_page(595, 842)
+        with pdf.open("wb") as fh:
+            writer.write(fh)
+        return pdf
+
+    def _digest(self, pdf: Path) -> str:
+        return hashlib.sha256(pdf.read_bytes()).hexdigest()[:16]
+
+    def _fake_ocr(self, state: dict):
+        def render(pdf_path, indices, dest, dpi, logger):
+            state["dpi"] = dpi
+            state["renders"].append(dpi)
+            for i in indices:
+                (Path(dest) / f"p-{i + 1:04d}.png").write_bytes(b"png")
+
+        def read(img, logger):
+            return f"text@{state['dpi']}-{Path(img).name}"
+
+        return render, read
+
+    def test_dpi_separates_cache(self):
+        with tempfile.TemporaryDirectory() as td:
+            pdf = self._make_pdf(td)
+            cache_dir = Path(td) / "ocr"
+            state = {"dpi": None, "renders": []}
+            render, read = self._fake_ocr(state)
+
+            with mock.patch.object(ocr_module, "_render_pages", render), \
+                    mock.patch.object(ocr_module, "_read_ocr_text", read):
+                at110 = ocr_page_texts(pdf, cache_dir, 110, LOGGER)
+                again110 = ocr_page_texts(pdf, cache_dir, 110, LOGGER)
+                at200 = ocr_page_texts(pdf, cache_dir, 200, LOGGER)
+                again200 = ocr_page_texts(pdf, cache_dir, 200, LOGGER)
+
+            self.assertEqual(at110, ["text@110-p-0001.png", "text@110-p-0002.png"])
+            self.assertEqual(again110, at110)
+            self.assertEqual(at200, ["text@200-p-0001.png", "text@200-p-0002.png"])
+            self.assertEqual(again200, at200)
+            # DPIごとに1回だけレンダリングする（再実行時はキャッシュ利用）
+            self.assertEqual(state["renders"], [110, 200])
+
+            digest = self._digest(pdf)
+            names = sorted(p.name for p in cache_dir.glob("*.json"))
+            self.assertEqual(names, [f"{digest}_d110.json", f"{digest}_d200.json"])
+
+    def test_legacy_cache_only_reused_for_default_dpi(self):
+        with tempfile.TemporaryDirectory() as td:
+            pdf = self._make_pdf(td)
+            cache_dir = Path(td) / "ocr"
+            cache_dir.mkdir(parents=True)
+            digest = self._digest(pdf)
+            (cache_dir / f"{digest}.json").write_text(
+                json.dumps({"0": "legacy0", "1": "legacy1"}),
+                encoding="utf-8",
+            )
+
+            def fail_render(*args, **kwargs):
+                raise AssertionError("既定DPIでは再計算しない")
+
+            with mock.patch.object(ocr_module, "_render_pages", fail_render):
+                self.assertEqual(
+                    ocr_page_texts(pdf, cache_dir, 110, LOGGER),
+                    ["legacy0", "legacy1"],
+                )
+
+            # DPIを変えた場合は旧キャッシュを引き継がず、再計算して新形式で保存する
+            state = {"dpi": None, "renders": []}
+            render, read = self._fake_ocr(state)
+            with mock.patch.object(ocr_module, "_render_pages", render), \
+                    mock.patch.object(ocr_module, "_read_ocr_text", read):
+                fresh = ocr_page_texts(pdf, cache_dir, 200, LOGGER)
+
+            self.assertEqual(
+                fresh, ["text@200-p-0001.png", "text@200-p-0002.png"]
+            )
+            self.assertTrue((cache_dir / f"{digest}_d200.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

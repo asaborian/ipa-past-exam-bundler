@@ -30,8 +30,11 @@ _OCR_HEAD = re.compile(r"^([問間癌])\s*([\d\]lI]+)")
 _OCR_DIGIT = {"]": "1", "l": "1", "I": "1"}
 
 # 判定ロジックを変更したら上げて、旧キャッシュを無効化する
-_LOCATION_CACHE_VERSION = 2
+_LOCATION_CACHE_VERSION = 3
 _TEXT_HEAD = re.compile(r"^問\s*(\d+)$")
+
+# 一覧表の「問N」セルを見出しと誤認しないための検出用語
+_QUESTION_LIST = re.compile(r"問\s*題\s*一\s*覧")
 
 # 問題冊子の末尾に付く「メモ用紙」「試験の注意書き」の検出用語
 _TRAIL_MARKERS = (
@@ -116,10 +119,18 @@ def has_text_layer(reader: PdfReader) -> bool:
     return False
 
 
+def _is_question_list_page(text: str) -> bool:
+    """問題一覧ページか（先頭付近に出る見出しで判定する）。"""
+    lines = [line.strip() for line in _norm(text).splitlines() if line.strip()]
+    return any(_QUESTION_LIST.search(line) for line in lines[:8])
+
+
 def headings_from_texts(page_texts: list[str]) -> list[tuple[int, int]]:
     """ページ別テキストから (ページIndex, 問番号) を抽出する。"""
     heads: list[tuple[int, int]] = []
     for idx, text in enumerate(page_texts):
+        if _is_question_list_page(text):
+            continue
         for line in _norm(text).splitlines():
             if m := _TEXT_HEAD.match(line.strip()):
                 heads.append((idx, int(m.group(1))))
@@ -129,6 +140,8 @@ def headings_from_texts(page_texts: list[str]) -> list[tuple[int, int]]:
 def ocr_headings(page_text: str, top_lines: int = 5) -> list[tuple[int, str, int]]:
     """OCR テキストの先頭付近から (問番号, 問/間, 行位置) を抽出する。"""
     lines = [line for line in (_norm(x).strip() for x in page_text.splitlines()) if line]
+    if _is_question_list_page(page_text):
+        return []
     heads: list[tuple[int, str, int]] = []
     for pos, line in enumerate(lines[:top_lines]):
         if m := _OCR_HEAD.match(line):

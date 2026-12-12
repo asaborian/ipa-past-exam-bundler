@@ -17,6 +17,7 @@ from ipa_bundler.locator import (
     _LOCATION_CACHE_VERSION,
     Location,
     _is_answer_key_page,
+    _is_question_list_page,
     _locate_question_uncached,
     _is_trailing_page,
     headings_from_texts,
@@ -72,6 +73,15 @@ class HeadingsFromTextsTests(unittest.TestCase):
     def test_no_headings(self):
         self.assertEqual(headings_from_texts(["", "本文だけ"]), [])
 
+    def test_question_list_page_is_skipped(self):
+        texts = ["【問題一覧】\n問1\n問2", "問1\n本文"]
+        self.assertEqual(headings_from_texts(texts), [(1, 1)])
+
+    def test_question_list_marker_only_counts_near_top(self):
+        self.assertTrue(_is_question_list_page("(問題一覧\n表の続き"))
+        late = "\n".join([f"行{i}" for i in range(10)] + ["問題一覧"])
+        self.assertFalse(_is_question_list_page(late))
+
 
 class OcrHeadingsTests(unittest.TestCase):
     def test_reads_question_number(self):
@@ -85,6 +95,12 @@ class OcrHeadingsTests(unittest.TestCase):
         self.assertEqual(ocr_headings("問]"), [(1, "問", 0)])
         self.assertEqual(ocr_headings("問l"), [(1, "問", 0)])
         self.assertEqual(ocr_headings("問I"), [(1, "問", 0)])
+
+    def test_question_list_page_has_no_headings(self):
+        self.assertEqual(
+            ocr_headings("問題一覧\n@問1 (必須問題)\n問1"), []
+        )
+        self.assertEqual(ocr_headings("問 題 一 覧\n問2"), [])
 
     def test_only_first_lines_are_scanned(self):
         text = "\n".join(["a", "b", "c", "d", "e", "問2"])
@@ -260,6 +276,40 @@ class OcrEarlyExitTests(unittest.TestCase):
             # 問3 の見出し(5ページ)を見た時点で停止し、残りはOCRしない
             self.assertEqual(processed, [0, 1, 2, 3, 4, 5])
             self.assertEqual(loc.pages, [2, 3, 4])
+            self.assertEqual((loc.method, loc.confidence), ("ocr", "high"))
+
+
+    def test_question_list_page_is_not_a_heading(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pdf = td_path / "sample.pdf"
+            writer = PdfWriter()
+            for _ in range(6):
+                writer.add_blank_page(595, 842)
+            with pdf.open("wb") as fh:
+                writer.write(fh)
+
+            page_texts = ["問題一覧\n問2", "問1", "本文", "問2", "本文", "問3"]
+            processed: list[int] = []
+
+            def fake_ocr(pdf_path, cache_dir, dpi, logger, workers=1, stop_after=None):
+                texts = [""] * 6
+                for i in range(6):
+                    processed.append(i)
+                    texts[i] = page_texts[i]
+                    if stop_after is not None and stop_after(i, texts[i]):
+                        break
+                return texts
+
+            with mock.patch.object(
+                locator_module, "tesseract_command", return_value="fake"
+            ), mock.patch.object(locator_module, "ocr_page_texts", fake_ocr):
+                loc = _locate_question_uncached(
+                    pdf, 2, None, LOGGER, td_path / "ocr"
+                )
+
+            self.assertEqual(processed, [0, 1, 2, 3, 4, 5])
+            self.assertEqual(loc.pages, [3, 4])
             self.assertEqual((loc.method, loc.confidence), ("ocr", "high"))
 
 

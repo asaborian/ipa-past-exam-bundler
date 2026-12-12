@@ -5,14 +5,20 @@
 """
 
 import logging
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from pypdf import PdfWriter
+
 from ipa_bundler.locator import (
+    _LOCATION_CACHE_VERSION,
     Location,
     _is_answer_key_page,
     _is_trailing_page,
     headings_from_texts,
+    locate_question,
     ocr_headings,
     parse_page_range,
     prepend_answer_key,
@@ -83,12 +89,12 @@ class OcrHeadingsTests(unittest.TestCase):
         self.assertEqual(ocr_headings(text), [])
         self.assertEqual(ocr_headings("a\nb\n問2"), [(2, "問", 2)])
 
-    @unittest.expectedFailure
     def test_double_digit_question_number(self):
-        # 既知の問題: 現在は 問10 を「問1」と誤判定する (1文字だけ読むため)。
-        # 修正時にこのマーカーを外すこと。
         self.assertEqual(ocr_headings("問10 本文"), [(10, "問", 0)])
         self.assertEqual(ocr_headings("問12"), [(12, "問", 0)])
+        # 誤読を含む2桁番号も桁ごとに置換する
+        self.assertEqual(ocr_headings("問l0"), [(10, "問", 0)])
+        self.assertEqual(ocr_headings("問]1"), [(11, "問", 0)])
 
 
 class RangeFromHeadingsTests(unittest.TestCase):
@@ -176,6 +182,42 @@ class LocationDetailTests(unittest.TestCase):
             pages=[0, 2, 3], method="text", confidence="high", key_pages=[0]
         )
         self.assertEqual(loc.detail, "1-4 (+正解表p1)")
+
+
+class LocateQuestionCacheTests(unittest.TestCase):
+    def test_cache_file_uses_version_and_is_reused(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pdf = td_path / "sample.pdf"
+            writer = PdfWriter()
+            writer.add_blank_page(595, 842)
+            with pdf.open("wb") as fh:
+                writer.write(fh)
+
+            cache_dir = td_path / "locations"
+            expected = Location(pages=[0], method="text", confidence="high")
+            kwargs = dict(
+                ocr_dpi=110,
+                location_cache_dir=cache_dir,
+            )
+            with mock.patch(
+                "ipa_bundler.locator._locate_question_uncached",
+                return_value=expected,
+            ) as uncached:
+                first = locate_question(
+                    pdf, 10, None, LOGGER, td_path / "ocr", **kwargs
+                )
+                second = locate_question(
+                    pdf, 10, None, LOGGER, td_path / "ocr", **kwargs
+                )
+
+            self.assertEqual(first.pages, [0])
+            self.assertEqual(second.pages, [0])
+            self.assertEqual(uncached.call_count, 1)
+            names = [p.name for p in cache_dir.glob("*.json")]
+            self.assertEqual(len(names), 1)
+            self.assertIn("_q10_", names[0])
+            self.assertIn(f"_v{_LOCATION_CACHE_VERSION}.json", names[0])
 
 
 if __name__ == "__main__":

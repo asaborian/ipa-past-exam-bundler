@@ -26,8 +26,11 @@ from pypdf import PdfReader
 from .ocr import ocr_page_texts, tesseract_command
 
 # OCR は「問」を「間」や「癌」と、「1」を「]」や「l」と誤認することがある
-_OCR_HEAD = re.compile(r"^([問間癌])\s*([\d\]lI])")
+_OCR_HEAD = re.compile(r"^([問間癌])\s*([\d\]lI]+)")
 _OCR_DIGIT = {"]": "1", "l": "1", "I": "1"}
+
+# 判定ロジックを変更したら上げて、旧キャッシュを無効化する
+_LOCATION_CACHE_VERSION = 2
 _TEXT_HEAD = re.compile(r"^問\s*(\d+)$")
 
 # 問題冊子の末尾に付く「メモ用紙」「試験の注意書き」の検出用語
@@ -130,7 +133,7 @@ def ocr_headings(page_text: str, top_lines: int = 5) -> list[tuple[int, str, int
     for pos, line in enumerate(lines[:top_lines]):
         if m := _OCR_HEAD.match(line):
             token = m.group(2)
-            num = int(_OCR_DIGIT.get(token, token))
+            num = int("".join(_OCR_DIGIT.get(ch, ch) for ch in token))
             heads.append((num, m.group(1), pos))
     return heads
 
@@ -341,7 +344,10 @@ def locate_question(
     cache_file: Path | None = None
     if location_cache_dir is not None and override is None:
         digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
-        name = f"{digest}_q{qnum}_t{int(trim_trailing)}_k{int(answer_key)}_d{ocr_dpi}.json"
+        name = (
+            f"{digest}_q{qnum}_t{int(trim_trailing)}_k{int(answer_key)}"
+            f"_d{ocr_dpi}_v{_LOCATION_CACHE_VERSION}.json"
+        )
         location_cache_dir.mkdir(parents=True, exist_ok=True)
         cache_file = location_cache_dir / name
         if cache_file.exists():

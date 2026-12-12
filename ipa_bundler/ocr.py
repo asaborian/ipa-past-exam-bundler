@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 
@@ -83,11 +84,24 @@ def _read_ocr_text(img: Path, logger: logging.Logger) -> str:
     return result.stdout
 
 
+def _ocr_rendered_pages(
+    images: list[Path], logger: logging.Logger, workers: int
+) -> list[str]:
+    """レンダリング済みページ画像をOCRする（workers>1でページ並列、順序は維持）。"""
+    if workers > 1 and len(images) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            return list(
+                executor.map(lambda img: _read_ocr_text(img, logger), images)
+            )
+    return [_read_ocr_text(img, logger) for img in images]
+
+
 def ocr_page_texts(
     pdf_path: Path,
     cache_dir: Path,
     dpi: int,
     logger: logging.Logger,
+    workers: int = 1,
 ) -> list[str]:
     """ページごとの OCR テキストを返す（PDF 内容ハッシュと DPI でキャッシュ）。"""
     digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
@@ -112,8 +126,9 @@ def ocr_page_texts(
         with tempfile.TemporaryDirectory() as td:
             temp = Path(td)
             _render_pages(pdf_path, missing, temp, dpi, logger)
-            for i in missing:
-                data[str(i)] = _read_ocr_text(temp / f"p-{i + 1:04d}.png", logger)
+            images = [temp / f"p-{i + 1:04d}.png" for i in missing]
+            for i, text in zip(missing, _ocr_rendered_pages(images, logger, workers)):
+                data[str(i)] = text
         cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         logger.info("OCRキャッシュ保存: %s", cache_file.name)
     else:

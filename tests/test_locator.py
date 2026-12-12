@@ -199,6 +199,7 @@ class LocateQuestionCacheTests(unittest.TestCase):
             kwargs = dict(
                 ocr_dpi=110,
                 location_cache_dir=cache_dir,
+                jobs=3,
             )
             with mock.patch(
                 "ipa_bundler.locator._locate_question_uncached",
@@ -214,6 +215,7 @@ class LocateQuestionCacheTests(unittest.TestCase):
             self.assertEqual(first.pages, [0])
             self.assertEqual(second.pages, [0])
             self.assertEqual(uncached.call_count, 1)
+            self.assertEqual(uncached.call_args.kwargs["jobs"], 3)
             names = [p.name for p in cache_dir.glob("*.json")]
             self.assertEqual(len(names), 1)
             self.assertIn("_q10_", names[0])

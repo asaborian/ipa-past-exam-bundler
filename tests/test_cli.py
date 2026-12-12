@@ -1,8 +1,10 @@
 """cli の CSV/JSON 読み込み・問解釈・引数定義のテスト。"""
 
+import argparse
 import csv
 import json
 import logging
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +15,9 @@ from ipa_bundler.cli import (
     _check_fingerprints,
     _cleanup_old_outputs,
     _parse_question,
+    _positive_int,
     _record_fingerprint,
+    _resolve_jobs,
     load_page_overrides,
     load_page_overrides_fingerprints,
     load_rows,
@@ -149,6 +153,7 @@ class ParserTests(unittest.TestCase):
         "--ocr-cache-dir",
         "--location-cache-dir",
         "--ocr-dpi",
+        "--jobs",
         "--no-header",
         "--header-font",
         "--header-band",
@@ -179,6 +184,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(args.ocr_cache_dir, Path("cache/ocr"))
         self.assertEqual(args.location_cache_dir, Path("cache/locations"))
         self.assertEqual(args.ocr_dpi, 110)
+        self.assertIsNone(args.jobs)
         self.assertEqual(args.delay, 1.5)
         self.assertEqual(args.header_band, 14.0)
         self.assertEqual(args.header_size, 8.0)
@@ -288,6 +294,20 @@ class MainFingerprintTests(unittest.TestCase):
             ) as fh:
                 report = list(csv.DictReader(fh))
             self.assertEqual(report[0]["status"], "skip")
+
+
+class JobsTests(unittest.TestCase):
+    def test_resolve_jobs_explicit_value(self):
+        self.assertEqual(_resolve_jobs(3), 3)
+        self.assertEqual(_resolve_jobs(1), 1)
+
+    def test_resolve_jobs_auto_is_cpu_count_capped_at_4(self):
+        self.assertEqual(_resolve_jobs(None), min(4, os.cpu_count() or 1))
+
+    def test_positive_int(self):
+        self.assertEqual(_positive_int("2"), 2)
+        with self.assertRaises(argparse.ArgumentTypeError):
+            _positive_int("0")
 
 
 if __name__ == "__main__":

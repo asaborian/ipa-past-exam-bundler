@@ -248,6 +248,7 @@ def _locate_question_uncached(
     ocr_dpi: int = 110,
     trim_trailing: bool = False,
     answer_key: bool = False,
+    jobs: int = 1,
 ) -> Location:
     """キャッシュを使わずに該当問のページ範囲を判定する。"""
     reader = PdfReader(str(pdf_path))
@@ -280,7 +281,7 @@ def _locate_question_uncached(
         )
 
     try:
-        texts = ocr_page_texts(pdf_path, ocr_cache_dir, ocr_dpi, logger)
+        texts = ocr_page_texts(pdf_path, ocr_cache_dir, ocr_dpi, logger, workers=jobs)
     except Exception as exc:  # noqa: BLE001
         return Location(
             list(range(total)),
@@ -339,6 +340,7 @@ def locate_question(
     trim_trailing: bool = False,
     answer_key: bool = False,
     location_cache_dir: Path | None = None,
+    jobs: int = 1,
 ) -> Location:
     """該当問のページ範囲と判定方法を返す（判定結果もキャッシュ）。"""
     cache_file: Path | None = None
@@ -367,7 +369,7 @@ def locate_question(
 
     result = _locate_question_uncached(
         pdf_path, qnum, override, logger, ocr_cache_dir,
-        ocr_dpi, trim_trailing, answer_key,
+        ocr_dpi, trim_trailing, answer_key, jobs=jobs,
     )
     if cache_file is not None:
         cache_file.write_text(

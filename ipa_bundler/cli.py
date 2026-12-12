@@ -16,6 +16,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import re
 import sys
 import unicodedata
@@ -54,6 +55,7 @@ def build_record_pdf(
     size: float,
     margin: float,
     location_cache_dir: Path,
+    jobs: int = 1,
 ) -> tuple[Path, str, str, str, PdfWriter]:
     """1レコード分の PDF を 過去問題 -> 解答例 -> 採点講評 の順で結合する。
 
@@ -80,6 +82,7 @@ def build_record_pdf(
             trim_trailing=(kind == "qs"),
             answer_key=(kind == "ans"),
             location_cache_dir=location_cache_dir,
+            jobs=jobs,
         )
         if not location.pages:
             raise FetchError(f"{title}: 出力対象ページが0件")
@@ -241,6 +244,13 @@ def _check_fingerprints(
             )
 
 
+def _positive_int(value: str) -> int:
+    ivalue = int(value)
+    if ivalue < 1:
+        raise argparse.ArgumentTypeError("1以上を指定してください")
+    return ivalue
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=Path("input.csv"))
@@ -258,6 +268,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="ページ範囲判定結果のキャッシュ",
     )
     parser.add_argument("--ocr-dpi", type=int, default=110)
+    parser.add_argument(
+        "--jobs", type=_positive_int, default=None,
+        help="OCRのページ並列数(既定: 自動・最大4)",
+    )
     parser.add_argument(
         "--no-header", action="store_true", help="結合PDFへの確認用ヘッダ挿入を無効化"
     )
@@ -299,6 +313,13 @@ def _cleanup_old_outputs(output_dir: Path, logger: logging.Logger) -> None:
             logger.info("旧結合PDFを削除: %s", old.name)
 
 
+def _resolve_jobs(value: int | None) -> int:
+    """OCR並列数を決める（未指定ならCPU数・最大4）。"""
+    if value is None:
+        return min(4, os.cpu_count() or 1)
+    return value
+
+
 def _resolve_font(args, logger: logging.Logger) -> str:
     """ヘッダ用フォントを解決する（--no-header なら空文字）。"""
     if args.no_header:
@@ -338,6 +359,8 @@ def main(argv: list[str] | None = None) -> int:
 
     fetcher = Fetcher(args.cache_dir, args.delay, args.force, logger)
     font = _resolve_font(args, logger)
+    jobs = _resolve_jobs(args.jobs)
+    logger.info("OCR並列数: %d", jobs)
     _cleanup_old_outputs(args.output_dir, logger)
 
     results: list[Result] = []
@@ -385,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.header_size,
                 args.print_margin,
                 args.location_cache_dir,
+                jobs=jobs,
             )
 
             # 既にレイアウト済みの writer を直接マージ（再読み込み・二重適用なし）

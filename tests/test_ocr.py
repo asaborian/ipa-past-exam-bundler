@@ -8,6 +8,8 @@ import hashlib
 import json
 import logging
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,11 +23,11 @@ LOGGER = logging.getLogger("test")
 
 
 class OcrPageTextsCacheTests(unittest.TestCase):
-    def _make_pdf(self, td: str) -> Path:
+    def _make_pdf(self, td: str, pages: int = 2) -> Path:
         pdf = Path(td) / "sample.pdf"
         writer = PdfWriter()
-        writer.add_blank_page(595, 842)
-        writer.add_blank_page(595, 842)
+        for _ in range(pages):
+            writer.add_blank_page(595, 842)
         with pdf.open("wb") as fh:
             writer.write(fh)
         return pdf
@@ -101,6 +103,41 @@ class OcrPageTextsCacheTests(unittest.TestCase):
                 fresh, ["text@200-p-0001.png", "text@200-p-0002.png"]
             )
             self.assertTrue((cache_dir / f"{digest}_d200.json").exists())
+
+
+    def test_workers_run_in_parallel_and_preserve_order(self):
+        with tempfile.TemporaryDirectory() as td:
+            pdf = self._make_pdf(td, pages=4)
+            cache_dir = Path(td) / "ocr"
+            lock = threading.Lock()
+            state = {"active": 0, "max_active": 0}
+
+            def render(pdf_path, indices, dest, dpi, logger):
+                for i in indices:
+                    (Path(dest) / f"p-{i + 1:04d}.png").write_bytes(b"png")
+
+            def read(img, logger):
+                name = Path(img).name
+                with lock:
+                    state["active"] += 1
+                    state["max_active"] = max(state["max_active"], state["active"])
+                try:
+                    # 後ろのページほど早く終わらせる（完了順をずらす）
+                    page = int(name[2:6])
+                    time.sleep(0.02 * (5 - page))
+                    return f"text-{name}"
+                finally:
+                    with lock:
+                        state["active"] -= 1
+
+            with mock.patch.object(ocr_module, "_render_pages", render), \
+                    mock.patch.object(ocr_module, "_read_ocr_text", read):
+                texts = ocr_page_texts(pdf, cache_dir, 110, LOGGER, workers=4)
+
+            self.assertEqual(
+                texts, [f"text-p-{i:04d}.png" for i in range(1, 5)]
+            )
+            self.assertGreaterEqual(state["max_active"], 2)
 
 
 if __name__ == "__main__":

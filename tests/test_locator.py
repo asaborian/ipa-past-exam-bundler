@@ -4,6 +4,8 @@
 現在（＝意図された）挙動を固定する。
 """
 
+import hashlib
+import json
 import logging
 import tempfile
 import unittest
@@ -16,9 +18,12 @@ from ipa_bundler import locator as locator_module
 from ipa_bundler.locator import (
     _LOCATION_CACHE_VERSION,
     Location,
+    _clean_headings,
     _is_answer_key_page,
+    _is_appendix_start,
     _is_question_list_page,
     _locate_question_uncached,
+    _missing_between,
     _is_trailing_page,
     headings_from_texts,
     locate_question,
@@ -82,6 +87,14 @@ class HeadingsFromTextsTests(unittest.TestCase):
         late = "\n".join([f"行{i}" for i in range(10)] + ["問題一覧"])
         self.assertFalse(_is_question_list_page(late))
 
+    def test_question_list_ocr_misreadings(self):
+        # OCRで「問題一覧」が崩れた一覧ページも一覧として扱う
+        self.assertTrue(_is_question_list_page("(則是一覧\n@問1 (必須)"))
+        self.assertTrue(
+            _is_question_list_page("(問題一時\n問1, 問2 (12 問中1問選択)")
+        )
+        self.assertTrue(_is_question_list_page("(瑞天一覧\n@問8 (必須)"))
+
 
 class OcrHeadingsTests(unittest.TestCase):
     def test_reads_question_number(self):
@@ -114,6 +127,28 @@ class OcrHeadingsTests(unittest.TestCase):
         self.assertEqual(ocr_headings("問l0"), [(10, "問", 0)])
         self.assertEqual(ocr_headings("問]1"), [(11, "問", 0)])
 
+    def test_misread_first_char_with_reading_phrase(self):
+        # 実際の冊子OCRで起きた「問」の誤読。見出し特有の言い回しで拾う
+        self.assertEqual(
+            ocr_headings("則2 ソフトウェアの脆弱性への対応に関する次の記述を読んで"),
+            [(2, "則", 0)],
+        )
+        self.assertEqual(
+            ocr_headings("剛6 スケジュール管理に関する次の記述を読んで"),
+            [(6, "剛", 0)],
+        )
+        self.assertEqual(
+            ocr_headings("岡9 次のCプログラムの説明及びプログラムを読んで"),
+            [(9, "岡", 0)],
+        )
+        self.assertEqual(
+            ocr_headings("問1 画像データに関する次の記述を読んれで"),
+            [(1, "問", 0)],
+        )
+
+    def test_body_line_is_not_a_loose_heading(self):
+        self.assertEqual(ocr_headings("設問1 [脆弱性の評価] について答えよ"), [])
+
 
 class RangeFromHeadingsTests(unittest.TestCase):
     HEADINGS = [(0, 1), (2, 2), (5, 3)]
@@ -133,6 +168,32 @@ class RangeFromHeadingsTests(unittest.TestCase):
         self.assertEqual(range_from_headings(headings, 2, 6), [1, 2, 3])
 
 
+class CleanHeadingsTests(unittest.TestCase):
+    def test_drops_headings_before_first_question_one(self):
+        heads = [(0, 2, "問", 2), (1, 1, "問", 0), (2, 2, "問", 0)]
+        self.assertEqual(
+            _clean_headings(heads), [(1, 1, "問", 0), (2, 2, "問", 0)]
+        )
+
+    def test_drops_split_false_heading_on_same_page(self):
+        # 「問9 …設問」と改行された「問1」を落とす
+        heads = [(0, 1, "問", 0), (5, 9, "問", 0), (5, 1, "問", 1), (6, 10, "問", 0)]
+        self.assertEqual(
+            _clean_headings(heads),
+            [(0, 1, "問", 0), (5, 9, "問", 0), (6, 10, "問", 0)],
+        )
+
+    def test_keeps_increasing_headings_on_shared_page(self):
+        heads = [(0, 1), (0, 2), (1, 3), (1, 4)]
+        self.assertEqual(_clean_headings(heads), heads)
+
+    def test_missing_between(self):
+        heads = [(0, 1), (3, 2), (8, 4)]
+        self.assertEqual(_missing_between(heads, 2, 4), [3])
+        self.assertEqual(_missing_between(heads, 1, 2), [])
+        self.assertEqual(_missing_between(heads, 4, None), [])
+
+
 class TrailingPageTests(unittest.TestCase):
     def test_memo_sheet_is_trailing(self):
         self.assertTrue(_is_trailing_page("メモ用紙"))
@@ -150,6 +211,32 @@ class TrailingPageTests(unittest.TestCase):
         kept, removed = trim_trailing_pages([0, 1, 2], texts, LOGGER, "問1")
         self.assertEqual(kept, [0])
         self.assertEqual(removed, 2)
+
+    def test_appendix_block_after_last_question_is_trimmed(self):
+        # 最終問の後ろの付録は、メモ・注意書きより前に来る。
+        # 末尾から順に見るだけでは付録内部で止まってしまう。
+        self.assertTrue(_is_appendix_start("プログラム言語 Perl の用例・解説"))
+        texts = [
+            "問4 本文",
+            "設問1 本文中の下線1について答えよ",
+            "プログラム言語 Perl の用例・解説",
+            "検索・置換関数の解説",
+            "退室について 監督員の指示",
+        ]
+        kept, removed = trim_trailing_pages([0, 1, 2, 3, 4], texts, LOGGER, "問4")
+        self.assertEqual(kept, [0, 1])
+        self.assertEqual(removed, 3)
+
+    def test_appendix_mention_inside_question_is_not_trimmed(self):
+        # 「付録は末尾を参照」の参照箇所は、後ろに設問が続くため切らない
+        texts = [
+            "問11 次のプログラムを読んで",
+            "(Java プログラムで使用する API の説明は、この冊子の末尾を参照してください)",
+            "設問1 プログラム中の空欄に答えよ",
+        ]
+        kept, removed = trim_trailing_pages([0, 1, 2], texts, LOGGER, "問11")
+        self.assertEqual(kept, [0, 1, 2])
+        self.assertEqual(removed, 0)
 
     def test_trim_stops_at_non_trailing_and_keeps_one_page(self):
         texts = ["メモ用紙", "本文", "メモ用紙"]
@@ -200,6 +287,12 @@ class LocationDetailTests(unittest.TestCase):
             pages=[0, 2, 3], method="text", confidence="high", key_pages=[0]
         )
         self.assertEqual(loc.detail, "1-4 (+正解表p1)")
+
+    def test_shared_suffix(self):
+        loc = Location(
+            pages=[1], method="text", confidence="high", shared=[3, 4]
+        )
+        self.assertEqual(loc.detail, "2-2 (同一頁に問3,4も含む)")
 
 
 class LocateQuestionCacheTests(unittest.TestCase):
@@ -311,6 +404,111 @@ class OcrEarlyExitTests(unittest.TestCase):
             self.assertEqual(processed, [0, 1, 2, 3, 4, 5])
             self.assertEqual(loc.pages, [3, 4])
             self.assertEqual((loc.method, loc.confidence), ("ocr", "high"))
+
+    def test_cached_ocr_range_without_tesseract(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pdf = td_path / "sample.pdf"
+            writer = PdfWriter()
+            for _ in range(4):
+                writer.add_blank_page(595, 842)
+            with pdf.open("wb") as fh:
+                writer.write(fh)
+
+            # tesseract が無くても、温まったOCRキャッシュだけで判定する
+            ocr_dir = td_path / "ocr"
+            ocr_dir.mkdir()
+            digest = hashlib.sha256(pdf.read_bytes()).hexdigest()[:16]
+            (ocr_dir / f"{digest}_d110.json").write_text(
+                json.dumps(
+                    {"0": "問1", "1": "本文", "2": "問2", "3": "本文"},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            def fail_ocr(*args, **kwargs):  # pragma: no cover - 呼ばれないこと
+                raise AssertionError("OCRを実行してはいけない")
+
+            with mock.patch.object(
+                locator_module, "tesseract_command", return_value=None
+            ), mock.patch.object(locator_module, "ocr_page_texts", fail_ocr):
+                loc = _locate_question_uncached(
+                    pdf, 1, None, LOGGER, ocr_dir
+                )
+
+            self.assertEqual(loc.pages, [0, 1])
+            self.assertEqual((loc.method, loc.confidence), ("ocr", "high"))
+
+    def test_missing_next_heading_is_flagged(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pdf = td_path / "sample.pdf"
+            writer = PdfWriter()
+            for _ in range(7):
+                writer.add_blank_page(595, 842)
+            with pdf.open("wb") as fh:
+                writer.write(fh)
+
+            # 問3の見出しがOCRで読めていない: 問2の末尾に問3が
+            # 含まれうるため、範囲を出す一方で要確認にする。
+            page_texts = {
+                0: "問1", 1: "本文", 2: "問2", 3: "本文",
+                4: "本文の続き", 5: "本文", 6: "問4",
+            }
+
+            def fake_ocr(pdf_path, cache_dir, dpi, logger, workers=1, stop_after=None):
+                return [page_texts[i] for i in range(7)]
+
+            with mock.patch.object(
+                locator_module, "tesseract_command", return_value="fake"
+            ), mock.patch.object(locator_module, "ocr_page_texts", fake_ocr):
+                loc = _locate_question_uncached(
+                    pdf, 2, None, LOGGER, td_path / "ocr"
+                )
+
+            self.assertEqual(loc.pages, [2, 3, 4, 5])
+            self.assertEqual(loc.confidence, "low")
+            self.assertIn("問3", loc.review)
+
+    def test_misread_next_heading_bounds_the_range(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pdf = td_path / "sample.pdf"
+            writer = PdfWriter()
+            for _ in range(6):
+                writer.add_blank_page(595, 842)
+            with pdf.open("wb") as fh:
+                writer.write(fh)
+
+            page_texts = {
+                0: "問1", 1: "本文",
+                2: "則2 ソフトウェアに関する次の記述を読んで",
+                3: "本文", 4: "問3", 5: "本文",
+            }
+
+            def fake_ocr(pdf_path, cache_dir, dpi, logger, workers=1, stop_after=None):
+                return [page_texts[i] for i in range(6)]
+
+            with mock.patch.object(
+                locator_module, "tesseract_command", return_value="fake"
+            ), mock.patch.object(locator_module, "ocr_page_texts", fake_ocr):
+                loc = _locate_question_uncached(
+                    pdf, 1, None, LOGGER, td_path / "ocr"
+                )
+
+            self.assertEqual(loc.pages, [0, 1])
+            self.assertEqual(loc.confidence, "high")
+
+            with mock.patch.object(
+                locator_module, "tesseract_command", return_value="fake"
+            ), mock.patch.object(locator_module, "ocr_page_texts", fake_ocr):
+                loc2 = _locate_question_uncached(
+                    pdf, 2, None, LOGGER, td_path / "ocr"
+                )
+
+            self.assertEqual(loc2.pages, [2, 3])
+            self.assertEqual(loc2.confidence, "low")
 
 
 if __name__ == "__main__":

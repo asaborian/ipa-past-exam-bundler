@@ -45,6 +45,7 @@ class Fetcher:
 
     def get(self, url: str, subdir: str, ext: str) -> Path:
         """URLをキャッシュから返す。無ければ間隔を空けて取得しキャッシュする。"""
+        # 保存ファイル名は URL のハッシュ（人が読む名前ではない）
         key = sha256(url.encode("utf-8")).hexdigest()[:16]
         dest = self.cache_dir / subdir / f"{key}{ext}"
         if dest.exists() and not self.force:

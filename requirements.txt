@@ -1,9 +1,15 @@
-# プロトタイプ用依存パッケージ
+# Pythonライブラリの一覧（1行に1つ）。`pip install -r requirements.txt` で入ります。
+# バージョンの数字は「このバージョン以上」を表します（例: requests>=2.31 は 2.31以上）。
+
+# HTTP通信（IPA公式サイトからHTMLやPDFを取得する）
 requests>=2.31
+# HTMLの解析（年度ページからPDFリンクを探す）
 beautifulsoup4>=4.12
+# PDFの読み書き（ページの切り取り・結合・文字の取り出し）
 pypdf>=4.2
-# 画像PDFのレンダリング（pdftoppm が無い場合のフォールバック）
+# PDFページを画像にする（pdftoppm が無い場合の予備手段）
 pypdfium2>=4.30
+# 画像の取り扱い（pypdfium2 が作る画像をPNGとして保存するために使います）
 pillow>=10.0
-# 結合PDFへの確認用ヘッダ描画（日本語TTF埋め込み）
+# ヘッダ文字の描画（日本語フォントを埋め込む）
 reportlab>=4.1

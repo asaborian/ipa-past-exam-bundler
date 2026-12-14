@@ -52,7 +52,12 @@ class HeaderSpec:
 
 
 def find_font(explicit: Path | None, logger: logging.Logger) -> str:
-    """利用できる日本語フォントの reportlab 登録名を返す。空文字は不可。"""
+    """利用できる日本語フォントの reportlab 登録名を返す。空文字は不可。
+
+    探索順は、明示指定 → 環境変数 BUNDLER_HEADER_FONT → システム候補。
+    登録できないフォントは次の候補を試し、見つからなければ CID フォントへ
+    切り替える（それも不可なら空文字を返し、ヘッダなしで続行する）。
+    """
     global _registered
     if _registered:
         return _FONT_NAME

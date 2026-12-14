@@ -1,4 +1,7 @@
-"""ipa_site の年度表記解釈・CBT移行判定・PDFリンク探索のテスト。"""
+"""`ipa_site.py` の年度表記の解釈・CBT移行の判定・PDFリンク探索のテスト。
+
+PDFリンク探索では、本物のIPAサイトの代わりに小さなHTMLを手作りして使います。
+"""
 
 import tempfile
 import unittest
@@ -15,6 +18,8 @@ from ipa_bundler.ipa_site import (
 
 
 class ParsePeriodTests(unittest.TestCase):
+    """`令和6年春` のような表記を年度ページの識別子に直せるかのテスト。"""
+
     def test_reiwa_spring_and_autumn(self):
         self.assertEqual(parse_period("令和6年春"), ("2024r06", "haru"))
         self.assertEqual(parse_period("令和6年秋"), ("2024r06", "aki"))
@@ -50,6 +55,8 @@ class ParsePeriodTests(unittest.TestCase):
 
 
 class CheckCbtMoveTests(unittest.TestCase):
+    """令和5年度以降の FE/SG だけを対象外として扱うかのテスト。"""
+
     def test_fe_sg_from_reiwa5_are_skipped(self):
         for kubun in ("FE", "SG"):
             with self.subTest(kubun=kubun):
@@ -69,6 +76,8 @@ class CheckCbtMoveTests(unittest.TestCase):
 
 
 class LabelToKindTests(unittest.TestCase):
+    """リンクの文字（問題冊子など）を内部コード（`qs` など）に直せるかのテスト。"""
+
     def test_known_labels(self):
         self.assertEqual(_label_to_kind("問題冊子"), "qs")
         self.assertEqual(_label_to_kind("午後Ⅰ問題冊子"), "qs")
@@ -81,6 +90,8 @@ class LabelToKindTests(unittest.TestCase):
 
 
 class _FakeFetcher:
+    """HTML取得の偽物。指定したHTML文字列を一時ファイルに書いて返します。"""
+
     def __init__(self, html: str, td: str):
         self.html = html
         self.path = Path(td) / "page.html"
@@ -91,6 +102,8 @@ class _FakeFetcher:
 
 
 class FindPdfUrlsTests(unittest.TestCase):
+    """手作りHTMLから対象のPDFリンクを探せるか、見つからないときはエラーになるかのテスト。"""
+
     def setUp(self):
         ipa_site._LINK_CACHE.clear()
 

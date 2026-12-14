@@ -1,7 +1,7 @@
-"""ocr_page_texts のキャッシュ（DPIキー・旧形式引き継ぎ）のテスト。
+"""`ocr.py` のキャッシュ（DPIごとの分け方・旧形式の引き継ぎ）のテスト。
 
-レンダリングと tesseract 呼び出しを差し替えるため、実PDFや
-tesseract がなくても実行できます。
+画像化と `tesseract` の呼び出しを偽物に差し替えるため、
+実PDFや `tesseract` が無くても実行できます。
 """
 
 import hashlib
@@ -23,7 +23,10 @@ LOGGER = logging.getLogger("test")
 
 
 class OcrPageTextsCacheTests(unittest.TestCase):
+    """OCR結果をDPIごとに分け、途中から再開できるキャッシュのテスト。"""
+
     def _make_pdf(self, td: str, pages: int = 2) -> Path:
+        """中身は白紙ページだけの小さなPDFを一時フォルダに作る補助関数。"""
         pdf = Path(td) / "sample.pdf"
         writer = PdfWriter()
         for _ in range(pages):
@@ -33,9 +36,11 @@ class OcrPageTextsCacheTests(unittest.TestCase):
         return pdf
 
     def _digest(self, pdf: Path) -> str:
+        """本体と同じハッシュ計算で、キャッシュファイル名のもとを求める補助関数。"""
         return hashlib.sha256(pdf.read_bytes()).hexdigest()[:16]
 
     def _fake_ocr(self, state: dict):
+        """画像化と文字読み取りの偽物の組を返す補助関数（使ったDPIも覚えておきます）。"""
         def render(pdf_path, indices, dest, dpi, logger):
             state["dpi"] = dpi
             state["renders"].append(dpi)

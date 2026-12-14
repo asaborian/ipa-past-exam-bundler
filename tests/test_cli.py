@@ -1,4 +1,10 @@
-"""cli の CSV/JSON 読み込み・問解釈・引数定義のテスト。"""
+"""`cli.py` の CSV/JSON 読み込み・問の解釈・オプション定義などのテスト。
+
+ネットワークや実PDFは使わず、設定ファイルの読み方や
+コマンドライン引数の既定値が意図どおりかを確認します。
+
+用語: 「モック」は本物の代わりに使う偽物の部品のことです（GLOSSARY.md 参照）。
+"""
 
 import argparse
 import csv
@@ -18,6 +24,7 @@ from ipa_bundler.cli import (
     _positive_int,
     _record_fingerprint,
     _resolve_jobs,
+    _warn_if_no_target,
     load_page_overrides,
     load_page_overrides_fingerprints,
     load_rows,
@@ -29,6 +36,8 @@ from ipa_bundler.errors import SkipRecord
 
 
 class ParseQuestionTests(unittest.TestCase):
+    """「午後Ⅰ 問3」のような `問` 列の表記を正しく読み取れるかのテスト。"""
+
     def test_afternoon_parts(self):
         self.assertEqual(_parse_question("午後Ⅰ 問3"), ("午後Ⅰ", 3))
         self.assertEqual(_parse_question("午後Ⅱ 問1"), ("午後Ⅱ", 1))
@@ -50,6 +59,8 @@ class ParseQuestionTests(unittest.TestCase):
 
 
 class LoadSelectionTests(unittest.TestCase):
+    """`selection.json` から処理対象の行番号を読み込むテスト。"""
+
     def test_reads_rows(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "selection.json"
@@ -67,6 +78,8 @@ class LoadSelectionTests(unittest.TestCase):
 
 
 class LoadPageOverridesTests(unittest.TestCase):
+    """`page_overrides.json`（ページ範囲の手動修正）の読み込み方のテスト。"""
+
     def _write(self, td: str, text: str) -> Path:
         path = Path(td) / "page_overrides.json"
         path.write_text(text, encoding="utf-8")
@@ -97,6 +110,8 @@ class LoadPageOverridesTests(unittest.TestCase):
 
 
 class LoadRowsTests(unittest.TestCase):
+    """`input.csv` の読み込み（BOM付きでも読めること）のテスト。"""
+
     def test_reads_bom_csv(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "input.csv"
@@ -111,6 +126,8 @@ class LoadRowsTests(unittest.TestCase):
 
 
 class CleanupOldOutputsTests(unittest.TestCase):
+    """実行開始時に前回の生成PDFだけを片付け、他のファイルは残すことのテスト。"""
+
     def _write(self, path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"%PDF-fake")
@@ -144,6 +161,11 @@ class CleanupOldOutputsTests(unittest.TestCase):
 
 
 class ParserTests(unittest.TestCase):
+    """コマンドラインのオプション名と既定値がドキュメントと一致しているかのテスト。
+
+    オプションを足したり名前を変えたりしたら、ここも一緒に直してください。
+    """
+
     EXPECTED_OPTIONS = {
         "--input",
         "--selection",
@@ -196,6 +218,8 @@ class ParserTests(unittest.TestCase):
 
 
 class FingerprintTests(unittest.TestCase):
+    """行ずれ検知用の「指紋」（行の目印）の読み込みと警告のテスト。"""
+
     RECORD = {"試験区分": " SC ", "出題年度期": "令和6年春", "問": "午後 問1"}
 
     def test_fingerprint_format_strips_whitespace(self):
@@ -261,8 +285,24 @@ class FingerprintTests(unittest.TestCase):
         self.assertEqual(logger.warning.call_args_list[0].args[2], 1)
         self.assertEqual(logger.warning.call_args_list[1].args[2], 9)
 
+    def test_warn_if_no_target_warns_when_empty(self):
+        logger = mock.Mock()
+        _warn_if_no_target(set(), False, logger)
+        logger.warning.assert_called_once()
+        message = " ".join(str(c) for c in logger.warning.call_args_list)
+        self.assertIn("rows", message)
+        self.assertIn("--all", message)
+
+    def test_warn_if_no_target_silent_when_selected_or_all(self):
+        logger = mock.Mock()
+        _warn_if_no_target({1}, False, logger)
+        _warn_if_no_target(set(), True, logger)
+        logger.warning.assert_not_called()
+
 
 class MainFingerprintTests(unittest.TestCase):
+    """指紋が一致しなくても、警告を出して処理自体は続けることのテスト（全体）。"""
+
     def test_mismatch_warns_in_log_and_processing_continues(self):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
@@ -295,8 +335,35 @@ class MainFingerprintTests(unittest.TestCase):
                 report = list(csv.DictReader(fh))
             self.assertEqual(report[0]["status"], "skip")
 
+    def test_empty_rows_warns_how_to_select_targets(self):
+        """rows が空のまま実行したら、選び方（rows記入か --all）を警告する。"""
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            (td_path / "input.csv").write_text(
+                "試験区分,出題年度期,問,タイトル\nSV,平成19年春,午後Ⅰ 問1,旧問題\n",
+                encoding="utf-8-sig",
+            )
+            (td_path / "selection.json").write_text(
+                '{"rows": []}', encoding="utf-8"
+            )
+
+            rc = main([
+                "--input", str(td_path / "input.csv"),
+                "--selection", str(td_path / "selection.json"),
+                "--page-overrides", str(td_path / "absent.json"),
+                "--output-dir", str(td_path / "out"),
+                "--cache-dir", str(td_path / "cache"),
+            ])
+
+            self.assertEqual(rc, 0)
+            log = (td_path / "out" / "run.log").read_text(encoding="utf-8")
+            self.assertIn("対象行が0件です", log)
+            self.assertIn("--all", log)
+
 
 class JobsTests(unittest.TestCase):
+    """OCRの並列数（同時に処理するページ数）の決め方のテスト。"""
+
     def test_resolve_jobs_explicit_value(self):
         self.assertEqual(_resolve_jobs(3), 3)
         self.assertEqual(_resolve_jobs(1), 1)

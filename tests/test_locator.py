@@ -1,7 +1,10 @@
-"""locator のページ範囲解析（純関数部分）のテスト。
+"""`locator.py` のページ範囲の解析（小さな純粋な関数）のテスト。
 
-ネットワーク・実PDF・tesseract を使わず、テキスト入力に対する
-現在（＝意図された）挙動を固定する。
+ネットワーク・実PDF・`tesseract` を使わず、テキスト入力に対する
+現在（＝意図された）挙動を固定します。
+
+注意: このファイルではページ番号を **0始まり** で扱います
+（先頭ページが `0`）。人が見る表示では `+1` して 1始まりに直します。
 """
 
 import logging
@@ -33,6 +36,8 @@ LOGGER = logging.getLogger("test")
 
 
 class ParsePageRangeTests(unittest.TestCase):
+    """`'3-6,9'` のような手動指定をページ番号の一覧に直す処理のテスト。"""
+
     def test_none_and_empty_mean_all_pages(self):
         self.assertEqual(parse_page_range(None, 4), [0, 1, 2, 3])
         self.assertEqual(parse_page_range("", 4), [0, 1, 2, 3])
@@ -60,6 +65,8 @@ class ParsePageRangeTests(unittest.TestCase):
 
 
 class HeadingsFromTextsTests(unittest.TestCase):
+    """テキスト層から「問N」の見出しだけを取り出す処理のテスト。"""
+
     def test_exact_heading_lines_only(self):
         texts = ["表紙\n問1\n問題文", "問2 問題文\n問2"]
         self.assertEqual(headings_from_texts(texts), [(0, 1), (1, 2)])
@@ -84,6 +91,8 @@ class HeadingsFromTextsTests(unittest.TestCase):
 
 
 class OcrHeadingsTests(unittest.TestCase):
+    """OCRした文字から見出しを探す（誤読にもある程度対応する）処理のテスト。"""
+
     def test_reads_question_number(self):
         self.assertEqual(ocr_headings("問2 本文"), [(2, "問", 0)])
         self.assertEqual(ocr_headings("問 2"), [(2, "問", 0)])
@@ -116,6 +125,8 @@ class OcrHeadingsTests(unittest.TestCase):
 
 
 class RangeFromHeadingsTests(unittest.TestCase):
+    """見出しの位置から対象の問のページ範囲を決める処理のテスト。"""
+
     HEADINGS = [(0, 1), (2, 2), (5, 3)]
 
     def test_until_next_question(self):
@@ -134,6 +145,8 @@ class RangeFromHeadingsTests(unittest.TestCase):
 
 
 class TrailingPageTests(unittest.TestCase):
+    """末尾のメモ用紙・注意書きページを除外する処理のテスト。"""
+
     def test_memo_sheet_is_trailing(self):
         self.assertTrue(_is_trailing_page("メモ用紙"))
         self.assertTrue(_is_trailing_page("メ モ 用 紙"))
@@ -163,6 +176,8 @@ class TrailingPageTests(unittest.TestCase):
 
 
 class AnswerKeyTests(unittest.TestCase):
+    """冒頭の正解表ページを解答例の先頭に足す処理のテスト。"""
+
     def test_answer_key_page_detection(self):
         self.assertTrue(_is_answer_key_page("問番号 正解"))
         self.assertTrue(_is_answer_key_page("正解 問問問"))
@@ -181,6 +196,8 @@ class AnswerKeyTests(unittest.TestCase):
 
 
 class LocationDetailTests(unittest.TestCase):
+    """判定結果を人が読める文字列（`3-5` など）に直す処理のテスト。"""
+
     def test_plain_range(self):
         loc = Location(pages=[2, 3, 4], method="text", confidence="high")
         self.assertEqual(loc.detail, "3-5")
@@ -203,6 +220,8 @@ class LocationDetailTests(unittest.TestCase):
 
 
 class LocateQuestionCacheTests(unittest.TestCase):
+    """判定結果のキャッシュ（再計算せず使い回せるか）のテスト。"""
+
     def test_cache_file_uses_version_and_is_reused(self):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
@@ -241,6 +260,8 @@ class LocateQuestionCacheTests(unittest.TestCase):
 
 
 class OcrEarlyExitTests(unittest.TestCase):
+    """次の問の見出しを見つけたらOCRを早めに終える高速化のテスト。"""
+
     def test_stops_ocr_after_next_heading(self):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)

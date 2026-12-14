@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""エントリポイント（プログラムの入口）。
-
-このファイル自体はほとんど何もしません。
-`ipa_bundler.cli.main` を呼び出して、以降の処理をそちらに任せます。
+# -*- coding: utf-8 -*-
+"""エントリポイント: IPA公式の過去問を学習用PDFへ再構成する。
 
 使い方:
     python3 -m pip install -r requirements.txt
     python3 bundler.py --input input.csv --selection selection.json
 
-最初に読むなら README.md を、上級者向けの詳細は docs/DETAILS.md を見てください。
+詳細は README.md を参照。
 """
 
 from ipa_bundler.cli import main

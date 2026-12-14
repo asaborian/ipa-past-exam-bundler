@@ -1,8 +1,4 @@
-"""`layout.py` のA4化（生成PDFで確認する処理）のテスト。
-
-白紙PDFをプログラムで作り、それがA4縦・回転なし・ヘッダ付きになるか確認します。
-実PDFやネットワークは使いません。
-"""
+"""layout の A4 正規化（生成PDFでの確認）のテスト。"""
 
 import io
 import logging
@@ -19,7 +15,6 @@ LOGGER = logging.getLogger("test")
 
 
 def setUpModule():
-    """モジュール全体で一度だけ、内蔵CIDフォントを登録する準備。"""
     try:
         registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
     except Exception:  # noqa: BLE001 - 登録済みの場合など
@@ -27,8 +22,6 @@ def setUpModule():
 
 
 class ApplyPrintLayoutTests(unittest.TestCase):
-    """いろいろな大きさ・向きのページがすべてA4縦になるか、ヘッダが付くかのテスト。"""
-
     def test_all_pages_become_a4_portrait_without_rotation(self):
         writer = PdfWriter()
         writer.add_blank_page(516, 729)  # B5程度

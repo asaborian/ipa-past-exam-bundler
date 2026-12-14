@@ -1,7 +1,4 @@
-"""`header.py` のヘッダ文字列・長そうな文字の省略・重ね用ページ生成のテスト。
-
-フォントは reportlab 内蔵のCIDフォントを使い、実ファイルのフォントは要りません。
-"""
+"""header のヘッダ文字列・省略・オーバーレイ生成のテスト。"""
 
 import unittest
 
@@ -15,7 +12,6 @@ FONT = "HeiseiKakuGo-W5"
 
 
 def setUpModule():
-    """モジュール全体で一度だけ、内蔵CIDフォントを登録する準備。"""
     try:
         registerFont(UnicodeCIDFont(FONT))
     except Exception:  # noqa: BLE001 - 登録済みの場合など
@@ -23,8 +19,6 @@ def setUpModule():
 
 
 class HeaderSpecTests(unittest.TestCase):
-    """ヘッダ文字列の形（例: `#31 | SC | ...`）を確かめるテスト。"""
-
     def test_text_format(self):
         spec = HeaderSpec(
             row=31,
@@ -39,8 +33,6 @@ class HeaderSpecTests(unittest.TestCase):
 
 
 class FitTests(unittest.TestCase):
-    """長い文字を幅に合わせて `…` で省略する処理のテスト。"""
-
     def test_short_text_unchanged(self):
         self.assertEqual(_fit("短い文", FONT, 8, 500), "短い文")
 
@@ -51,8 +43,6 @@ class FitTests(unittest.TestCase):
 
 
 class MakeOverlayTests(unittest.TestCase):
-    """ヘッダだけを描いた重ね用ページ（オーバーレイ）がA4・1ページになるかのテスト。"""
-
     def test_overlay_is_single_a4_page(self):
         spec = HeaderSpec(
             row=1, kubun="SC", period="令和6年春",

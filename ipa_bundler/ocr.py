@@ -1,15 +1,6 @@
-"""画像PDFを画像にし、ローカルOCR（tesseract）でページごとの文字を取り出す部品。
-
-処理の流れ:
-
-1. PDFの各ページをPNG画像に描く（「レンダリング」）… `_render_pages`
-2. その画像を `tesseract` に読ませる … `_read_ocr_text`
-3. 結果をキャッシュファイル（JSON）に保存し、次回は再利用する
-
-OCR は文字を間違えることがあります。
-そのため、このファイルは「文字を取り出す」ことだけに専念し、
-「どのページが対象の問か」の判断は `locator.py` に任せています。
-"""
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""画像PDFをレンダリングし、ローカルOCRでページ別テキストを得る。"""
 
 from __future__ import annotations
 
@@ -26,35 +17,21 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-# OCR で読む言語。日本語を指定しています。
 OCR_LANGS = "jpn"
 
-# DPIを含まない旧キャッシュ形式を引き継ぐ際の既定DPI。
-# 旧形式のファイルはDPIなしで保存されていたため、
-# 既定の110 DPIで作られたものとして扱います。
+# DPIを含まない旧キャッシュ形式を引き継ぐ際の既定DPI
 _LEGACY_CACHE_DPI = 110
 
 
 def tesseract_command() -> str | None:
-    """実行する tesseract のパスを返す（環境変数で上書き可能）。
-
-    環境変数 `TESSERACT_CMD` があればそれを優先し、
-    無ければ PATH の中から `tesseract` を探します（見つからなければ `None`）。
-    """
+    """実行する tesseract のパス（環境変数で上書き可能）。"""
     return os.environ.get("TESSERACT_CMD") or shutil.which("tesseract")
 
 
 def _render_pages(
     pdf_path: Path, indices: list[int], dest: Path, dpi: int, logger: logging.Logger
 ) -> None:
-    """指定したページだけを PNG 画像にする（レンダリングする）。
-
-    まず Pythonライブラリの `pypdfium2` を試し、使えなければ外部コマンドの
-    `pdftoppm`（poppler の部品）に切り替えます。
-
-    `scale=dpi / 72` は「PDFの72pt（=1インチ）を、何ドット（ピクセル）の画像にするか」
-    という換算です。`dpi=110` なら横に約110ピクセルで1インチを表す画像になります。
-    """
+    """指定ページだけを PNG にレンダリングする（pypdfium2 → pdftoppm の順に試行）。"""
     try:
         import pypdfium2 as pdfium
 
@@ -93,14 +70,6 @@ def _render_pages(
 
 
 def _read_ocr_text(img: Path, logger: logging.Logger) -> str:
-    """PNG画像1枚を tesseract に読ませ、文字（テキスト）を返す。
-
-    `--psm 6` は「ページ全体を1つの文章の塊として読む」モードです。
-    問題文のページのように、文章が上から順に並ぶ配置を想定しています。
-
-    Raises:
-        RuntimeError: tesseract が無い、または読取りに失敗した場合。
-    """
     cmd = tesseract_command()
     if not cmd:
         raise RuntimeError("tesseract が見つかりません (TESSERACT_CMD を指定可能)")
@@ -119,13 +88,7 @@ def _read_ocr_text(img: Path, logger: logging.Logger) -> str:
 def _ocr_rendered_pages(
     images: list[Path], logger: logging.Logger, workers: int
 ) -> list[str]:
-    """レンダリング済みページ画像をOCRする。
-
-    `workers > 1` のときは複数のページを並行して読みます（速くなります）。
-    ただし結果の順番は、入力画像の順番と同じに保ちます
-    （「3ページ目のテキスト」がずれることがありません）。
-    `workers == 1` のときは順番に1ページずつ読みます。
-    """
+    """レンダリング済みページ画像をOCRする（workers>1でページ並列、順序は維持）。"""
     if workers > 1 and len(images) > 1:
         with ThreadPoolExecutor(max_workers=workers) as executor:
             return list(
@@ -142,30 +105,10 @@ def ocr_page_texts(
     workers: int = 1,
     stop_after: Callable[[int, str], bool] | None = None,
 ) -> list[str]:
-    """ページごとの OCR テキストを返す（PDFの中身のハッシュとDPIでキャッシュ）。
+    """ページごとの OCR テキストを返す（PDF 内容ハッシュと DPI でキャッシュ）。
 
-    返すリストの添字（0始まり）がページ番号に対応し、各要素がそのページの
-    テキストです。まだOCRしていないページは空文字 `""` になります。
-
-    キャッシュの仕組み:
-
-    - ファイル名は「PDFの中身から作ったハッシュ + DPI」です。
-      同じ中身のPDFなら、ファイル名が元と違っても同じキャッシュを使えます。
-    - ページをまとめて（バッチで）処理し、1バッチ終わるごとに途中結果を保存します。
-      途中で止めても、次回は続きから再開できます。
-    - `stop_after` を渡すと、OCRしたページに対して順に評価し、
-      `True` が返った時点で早期終了します（残りのページは空文字）。
-      順番に続きが必要になったら、次回に残りをOCRします。
-      「対象の問と次の問が見つかれば打ち切る」という高速化のために使います。
-
-    Args:
-        pdf_path: OCRするPDFのパス。
-        cache_dir: キャッシュの保存先（既定は `cache/ocr/`）。
-        dpi: 画像化するときの解像度。
-        logger: 経過を記録するロガー。
-        workers: 並行してOCRするページ数。
-        stop_after: 早期終了の判断関数 `(ページ番号, テキスト) -> bool`。
-                    `None` なら全ページをOCRします。
+    stop_after を渡すと、OCRしたページに対して順に評価し True が返った時点で
+    早期終了する（残りのページは空文字。途中結果はキャッシュされ、次回再開する）。
     """
     digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
     cache_dir.mkdir(parents=True, exist_ok=True)

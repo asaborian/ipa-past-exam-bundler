@@ -1,8 +1,4 @@
-"""`fetcher.py` のキャッシュ利用・ダウンロード・再試行のテスト。
-
-本物のネットワークは使いません。
-代わりに「決まった答えを返す偽物の通信部品（モック）」にすり替えます。
-"""
+"""fetcher のキャッシュ利用・取得・再試行のテスト（ネットワークなし）。"""
 
 import hashlib
 import logging
@@ -19,17 +15,11 @@ URL = "https://example.test/sample.pdf"
 
 
 def cache_path(cache_dir: Path) -> Path:
-    """テスト用のURLについて、キャッシュファイルの場所を再現して返す補助関数。
-
-    本体と同じ計算（URLのハッシュ先頭16文字）で場所を求めます。
-    """
     key = hashlib.sha256(URL.encode("utf-8")).hexdigest()[:16]
     return cache_dir / "pdf" / f"{key}.pdf"
 
 
 class _Response:
-    """本物のHTTP応答の代わりに使う、小さな偽物。状態コードと中身だけを持ちます。"""
-
     def __init__(self, status_code=200, content=b"PDFDATA"):
         self.status_code = status_code
         self.content = content
@@ -55,15 +45,12 @@ class _Session:
 
 
 def make_fetcher(cache_dir: Path, session) -> Fetcher:
-    """偽物の通信部品を入れた `Fetcher` を作る補助関数（間隔0秒で即座に返します）。"""
     fetcher = Fetcher(cache_dir, 0.0, False, LOGGER)
     fetcher.session = session
     return fetcher
 
 
 class FetcherCacheTests(unittest.TestCase):
-    """キャッシュがあれば通信しないこと、404は再試行しないこと等のテスト。"""
-
     def test_cache_hit_does_not_use_network(self):
         with tempfile.TemporaryDirectory() as td:
             cache_dir = Path(td)

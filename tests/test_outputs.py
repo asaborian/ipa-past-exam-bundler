@@ -1,4 +1,4 @@
-"""`outputs.py` のファイル名作り・レポート書き出し・結合PDF書き出しのテスト。"""
+"""outputs のファイル名・レポート・結合書き出しのテスト。"""
 
 import csv
 import logging
@@ -22,8 +22,6 @@ LOGGER = logging.getLogger("test")
 
 
 class SafeFilenameTests(unittest.TestCase):
-    """個別PDFのファイル名（例: `007_SC_令和6年春_午後I_問3.pdf`）のテスト。"""
-
     def test_basic_name(self):
         record = {"試験区分": "SC", "出題年度期": "令和6年春"}
         self.assertEqual(
@@ -40,8 +38,6 @@ class SafeFilenameTests(unittest.TestCase):
 
 
 class ChapterFilenameTests(unittest.TestCase):
-    """章別PDFのファイル名と、ファイル名に使えない文字の置き換えのテスト。"""
-
     def test_basic_name(self):
         self.assertEqual(
             chapter_filename("第1章", "認証とアクセスコントロール"),
@@ -53,8 +49,6 @@ class ChapterFilenameTests(unittest.TestCase):
 
 
 class WriteReportTests(unittest.TestCase):
-    """`report.csv` に書いて、もう一度読み直せるか（往復できるか）のテスト。"""
-
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "report.csv"
@@ -92,8 +86,6 @@ class WriteReportTests(unittest.TestCase):
 
 
 class FinalizeBundleTests(unittest.TestCase):
-    """ページが0件のときは空のPDFを作らないこと等のテスト。"""
-
     def test_empty_writer_writes_nothing(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "bundled.pdf"

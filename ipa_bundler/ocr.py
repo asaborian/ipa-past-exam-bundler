@@ -97,6 +97,31 @@ def _ocr_rendered_pages(
     return [_read_ocr_text(img, logger) for img in images]
 
 
+def load_cached_page_texts(
+    pdf_path: Path, cache_dir: Path, dpi: int, total: int
+) -> tuple[list[str], int] | None:
+    """既存のOCRキャッシュだけを読み、(ページ別テキスト, キャッシュ済み頁数) を返す。
+
+    キャッシュが無い・読めない場合は None。キャッシュ済みの範囲だけで
+    境界が判定できる場合は、tesseract が無くても再判定できる。
+    """
+    digest = sha256(pdf_path.read_bytes()).hexdigest()[:16]
+    candidates = [cache_dir / f"{digest}_d{dpi}.json"]
+    if dpi == _LEGACY_CACHE_DPI:
+        candidates.append(cache_dir / f"{digest}.json")
+    for source_file in candidates:
+        if not source_file.exists():
+            continue
+        try:
+            data = json.loads(source_file.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - 読めなければ無いのと同じ
+            return None
+        texts = [str(data.get(str(i), "")) for i in range(total)]
+        covered = sum(1 for i in range(total) if str(i) in data)
+        return texts, covered
+    return None
+
+
 def ocr_page_texts(
     pdf_path: Path,
     cache_dir: Path,

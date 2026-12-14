@@ -120,7 +120,11 @@ def has_text_layer(reader: PdfReader) -> bool:
 
 
 def _is_question_list_page(text: str) -> bool:
-    """問題一覧ページか（先頭付近に出る見出しで判定する）。"""
+    """問題一覧ページか（先頭付近に出る見出しで判定する）。
+
+    一覧表のセルにある「問N」を見出しと誤認しないため、見出し抽出側は
+    このページを飛ばす。
+    """
     lines = [line.strip() for line in _norm(text).splitlines() if line.strip()]
     return any(_QUESTION_LIST.search(line) for line in lines[:8])
 

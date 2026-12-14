@@ -86,12 +86,4 @@ python3 bundler.py --all    # 全行処理
 - 午前問題は対象外です
 - OCRは誤読することがあります
 
-## 開発者向け
-
-実装は `ipa_bundler/`、入口は `bundler.py` です。テスト実行：
-
-```bash
-python3 -m unittest discover -s tests -v
-```
-
-ネットワークと `tesseract` は不要です。言葉の意味は [docs/GLOSSARY.md](docs/GLOSSARY.md) を参照。
+言葉の意味は [docs/GLOSSARY.md](docs/GLOSSARY.md) を参照。仕様の詳細と開発者向け情報（テスト実行など）は [docs/DETAILS.md](docs/DETAILS.md) にあります。

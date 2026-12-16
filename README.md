@@ -1,78 +1,70 @@
 # ipa-past-exam-bundler
 
-IPA公式サイトの過去問PDFから、読みたい問題だけを1問ずつ抜き出して、勉強用の1冊にまとめるツールです。
+このツールは、IPA資格試験の勉強をサポートするツールです。
 
-問題・解答例・採点講評をこの順に並べたPDFが、問題ごとに作られます。ページはA4縦にそろえ、上部に問題名のヘッダを付けます。
+特に、テキスト『情報処理安全確保支援士「専門知識＋科目B」の重点対策』の中で示された学習方法として、過去問を効率的に学習するために開発しました。
 
 > 非公式ツールです。IPAとは関係ありません。
 
-## まずイメージ
+## 使い方
 
-### 入力は、こんな一覧表です
+`input.csv` に、学習対象の過去問を入力します。
 
 <p align="center">
   <img src="docs/images/input-csv.png" alt="input.csvの表形式イメージ" width="760">
 </p>
 
-`input.csv.example` の冒頭8行を表形式で描いたものです。列幅の都合で一部省略しています。Excelなどの表計算ソフトでも編集できます。列の書き方の詳細は [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md) を見てください。
+`input.csv.example` の冒頭8行を表形式で描いたものです（列幅の都合で一部省略しています）。Excelなどの表計算ソフトでも編集できます。列の書き方の詳細は [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md) を見てください。
 
-### 出力は、ヘッダ付きの1問1冊PDFです
-
-問題冊子・解答例・採点講評から、指定した1問のページだけを切り分けて1つにまとめます。下に、生成されたPDFの全ページ（1問分・全5ページ）を省略せずに並べます。上部のヘッダ帯は本ツールで付加しています。
+ツールを実行すると、`input.csv` で指定した過去問をIPA公式サイトから取得し、問題ごとに「問題文 → 解答例 → 採点講評」の順に読めるPDFを生成します。
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p1.png" alt="生成されたPDF 1ページ目（問題）" width="560">
+  <img src="docs/sample/pdf-pages/sample-002-p1.png" alt="生成されたPDF 1ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p2.png" alt="生成されたPDF 2ページ目（問題）" width="560">
+  <img src="docs/sample/pdf-pages/sample-002-p2.png" alt="生成されたPDF 2ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p3.png" alt="生成されたPDF 3ページ目（問題）" width="560">
+  <img src="docs/sample/pdf-pages/sample-002-p3.png" alt="生成されたPDF 3ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p4.png" alt="生成されたPDF 4ページ目（解答例）" width="560">
+  <img src="docs/sample/pdf-pages/sample-002-p4.png" alt="生成されたPDF 4ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p5.png" alt="生成されたPDF 5ページ目（採点講評）" width="560">
+  <img src="docs/sample/pdf-pages/sample-002-p5.png" alt="生成されたPDF 5ページ目" width="560">
 </p>
 
-PDFファイル自体は [docs/sample/sample-002.pdf](docs/sample/sample-002.pdf) です。解答例と採点講評のページは他の問と同一ページに載っているため、他問の内容も映ります。
+上の画像は、生成されたPDF1問分（全5ページ）の全文です。PDFファイル自体は [docs/sample/sample-002.pdf](docs/sample/sample-002.pdf) にも載せています。解答例と採点講評のページは他の問と同一ページに載っているため、他問の内容も映ります。
 
 出典：平成21年度秋期 応用情報技術者試験 午後 問4「利用者認証」、独立行政法人情報処理推進機構（IPA）。上部のヘッダ帯は本ツールで付加し、ページの切り分けは本ツールで行っています。
 
+また、生成したPDFは、AIツールを用いることでストーリー形式の読み物に再構成し、より効率的に知識を学ぶこともできます。
+
+※テキスト『情報処理安全確保支援士「専門知識＋科目B」の重点対策』に記載された全問題を処理する場合は件数が多いため、opencode等で利用できる無料・無制限のモデルを使用することをおすすめします。
+
+プロンプト例（opencodeなどに渡す文面の例です）:
+
 ```text
-output/
-├── records/          # 問題ごとのPDF
-├── bundled.pdf       # 全体を1つにまとめたPDF
-├── report.csv        # 処理結果の一覧
-└── run.log           # 実行ログ
+output/records/001_（対象のPDF名）.pdf を、試験勉強用の読み物に変換してください。
+
+- 会話劇中心の小説形式に再構成し、要所に登場人物の感情（危機感・焦り・安堵など）が見えるようにしてください
+- 構成は、環境や機器の説明の羅列ではなく、「事象に対して登場人物がどう考え、どう対策したか」を中心にしてください。覚える必要のない細部は削ってください
+- 専門用語は言い換えず、初めて出る難しい用語には初出の場面で自然な説明を添えてください
+- 設問に解答できるだけの理解が得られるよう、解答例の核心はすべて物語の中で触れてください。採点講評を網羅したり、元資料の番号や図表の位置だけを指す言い方はしないでください
+- 付録や用語集は付けず、ストーリーだけで完結させてください
+- 出力先は output/stories/001_（対象のPDF名）.md です
+- 書き終わったら、文字数と禁止表現の残りを確認し、読み返して修正してください
 ```
 
-### 読み物として読むこともできます
+この問題（問4）の物語全文は [docs/sample/story-002.md](docs/sample/story-002.md) に載せています。物語ファイル（`output/stories/`）は、bundler.py の標準出力ではありません。
 
-切り分けたPDFを、会話劇形式の物語に書き直すと、このように読めます（作例。攻撃の段階を小さな図で示しています）。
-
-> テストサーバ上のページを閲覧すると、無関係のWebサイトにリダイレクトされる。担当者が確認すると、見覚えのないJavaScriptコードが埋め込まれていた。「いつ、誰が埋め込んだのか」——調査は、盗まれたFTPパスワードの線から始まった。
-
-```mermaid
-flowchart TD
-  A["改ざんサイトを閲覧"] --> B["送り込みサイトへ<br/>リダイレクト"]
-  B --> C["不正プログラムで感染"]
-  C --> D["FTP認証情報を窃取"]
-  D --> E["サイトを改ざん"]
-```
-
-このような物語形式のファイル（`output/stories/`）は、bundler.py の標準出力ではありません。PDFを取り出したあとに書き直すことで作る、勉強用の読み物です。上のPDF（問4）の物語全文は [docs/sample/story-002.md](docs/sample/story-002.md) に載せています。
-
-## 使い始め方（3ステップ）
+## インストール方法
 
 準備するものは、Python 3.12 と、画像PDFの文字を読むための `tesseract`（日本語データ付き）です。インターネット接続も必要です。
-
-### 1. インストール（初回のみ）
 
 ```bash
 python3 -m venv .venv
@@ -84,7 +76,9 @@ sudo apt-get install tesseract-ocr tesseract-ocr-jpn   # Ubuntu/Debianの場合
 
 Windowsでは未確認です。`(.venv)` と表示されれば仮想環境は有効です（終了は `deactivate`）。
 
-### 2. 一覧表を作る
+## 詳しい使い方
+
+まず一覧表を作ります。
 
 ```bash
 cp input.csv.example input.csv
@@ -92,15 +86,7 @@ cp input.csv.example input.csv
 
 1行目（ヘッダ）は変えず、2行目以降に集めたい過去問を書きます。
 
-### 3. 選んで実行する
-
-まずサンプルで試すなら、そのまま全行を処理します。
-
-```bash
-python3 bundler.py --all
-```
-
-行を選んで処理したいときは、`selection.json` の `rows` に行番号を書きます（初期状態では空なので、何も処理されません）。
+次に、対象の行を選んで実行します。行を選んで処理したいときは、`selection.json` の `rows` に行番号を書きます（初期状態では空なので、何も処理されません）。
 
 ```json
 { "rows": [1, 2, 3] }
@@ -113,21 +99,22 @@ python3 bundler.py --all    # 全行処理
 
 初回はダウンロードとOCRで時間がかかります。2回目以降は `cache/` が効いて速くなります。実行するたびに前回の生成PDFは消えるので、残したいPDFは先にコピーしてください。
 
-## 出力の見方
+生成されるものは次のとおりです。
 
-- `report.csv` の `status`：`ok` 成功 / `skip` 対象外 / `error` 失敗（理由は `reason` 列）
-- `review` 列に文字が入った行は要確認です。PDFは出ていますが、ページ範囲を目視で確認してください
-- うまくいかないときは、まず `output/run.log` と `report.csv` の `reason` を見てください
+```text
+output/
+├── records/          # 問題ごとのPDF
+├── bundled.pdf       # 全体を1つにまとめたPDF
+├── report.csv        # 処理結果の一覧
+└── run.log           # 実行ログ
+```
 
-## 対象外・制限
+`report.csv` の `status` は、`ok`（成功）/ `skip`（対象外）/ `error`（失敗。理由は `reason` 列）です。`review` 列に文字が入った行は要確認で、PDFは出ていますがページ範囲を目視で確認してください。うまくいかないときは、まず `output/run.log` と `report.csv` の `reason` を見てください。
 
-- 平成20年度以前、令和5年度以降のFE/SG（CBT移行）はスキップされます
-- 午前問題は対象外です
-- OCRは誤読することがあります（`review` 列に記録されます）
-- 解答例・採点講評で1ページに複数の問が載る冊子では、同一ページ内の他問の内容も含まれます
+対象外・制限は次のとおりです。平成20年度以前と令和5年度以降のFE/SG（CBT移行）はスキップされ、午前問題は対象外です。OCRは誤読することがあり（`review` 列に記録されます）、解答例・採点講評で1ページに複数の問が載る冊子では、同一ページ内の他問の内容も含まれます。
 
-## 詳しい情報
+詳しい情報はこちらです。
 
 - 入力CSVの書き方：[docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md)
-- 仕様・判定方法・キャッシュ・オプション・トラブルシューティング：[docs/DETAILS.md](docs/DETAILS.md)
+- 仕様・判定方法・キャッシュ・オプション・トラブルシューティング・ページ範囲の直し方：[docs/DETAILS.md](docs/DETAILS.md)
 - 言葉の意味：[docs/GLOSSARY.md](docs/GLOSSARY.md)

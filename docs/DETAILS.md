@@ -119,6 +119,31 @@
 - 全件の初回実行はOCRに時間がかかります（`--jobs` の並列化と早期終了には対応済みですが、取得の並列化はしていません）
 - 年度ごとにレイアウトや掲載形式が変わるため、新しい年度では判定結果を目視で確認してください
 
+## ページ範囲を直す（page_overrides.json）
+
+判定が外れた行だけ、`page_overrides.json` に正しい範囲を書きます。
+
+```json
+{ "31": { "qs": "3-12" } }
+```
+
+`qs` = 問題冊子、`ans` = 解答例、`cmnt` = 採点講評。範囲は1始まりで「開始-終了」です。問題冊子だけなら `"31": "3-12"` の短い書き方も使えます。書き方の詳細は [INPUT_FORMAT.md の「JSONの書き方」](INPUT_FORMAT.md#jsonの書き方初心者向け) を参照してください。
+
+## 困ったとき
+
+まず `output/run.log` と `report.csv` の `reason` を見てください。
+
+| 症状 | 対処 |
+| --- | --- |
+| `ModuleNotFoundError: pypdf` など | インストール手順をやり直し（`(.venv)` 表示を確認） |
+| `input.csv が見つからない` | `cp input.csv.example input.csv` を実行 |
+| JSONエラー | `"` の閉じ忘れ、余分なカンマ、末尾カンマを確認 |
+| 対象0件で終わる | `rows` が空です。行番号を書くか `--all` を付けてください |
+| `tesseract が利用できず` | インストールし直し。`tesseract --version` で確認 |
+| ページ範囲がずれている | `page_overrides.json` で範囲を指定 |
+
+オプション一覧は `python3 bundler.py --help` でも確認できます。
+
 ## 開発者向け
 
 テストはネットワークも `tesseract` も不要です。

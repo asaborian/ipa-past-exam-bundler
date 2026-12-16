@@ -21,28 +21,40 @@
 ツールを実行すると、`input.csv` で指定した過去問をIPA公式サイトから取得し、問題ごとに「問題文 → 解答例 → 採点講評」の順に読めるPDFを生成します。
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p1.png" alt="生成されたPDF 1ページ目" width="560">
+  <img src="docs/sample/pdf-pages/sample-sc7-p1.png" alt="生成されたPDF 1ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p2.png" alt="生成されたPDF 2ページ目" width="560">
+  <img src="docs/sample/pdf-pages/sample-sc7-p2.png" alt="生成されたPDF 2ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p3.png" alt="生成されたPDF 3ページ目" width="560">
+  <img src="docs/sample/pdf-pages/sample-sc7-p3.png" alt="生成されたPDF 3ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p4.png" alt="生成されたPDF 4ページ目" width="560">
+  <img src="docs/sample/pdf-pages/sample-sc7-p4.png" alt="生成されたPDF 4ページ目" width="560">
 </p>
 
 <p align="center">
-  <img src="docs/sample/pdf-pages/sample-002-p5.png" alt="生成されたPDF 5ページ目" width="560">
+  <img src="docs/sample/pdf-pages/sample-sc7-p5.png" alt="生成されたPDF 5ページ目" width="560">
 </p>
 
-上の画像は、生成されたPDF1問分（全5ページ）の全文です。PDFファイル自体は [docs/sample/sample-002.pdf](docs/sample/sample-002.pdf) にも載せています。解答例と採点講評のページは他の問と同一ページに載っているため、他問の内容も映ります。
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-sc7-p6.png" alt="生成されたPDF 6ページ目" width="560">
+</p>
 
-出典：平成21年度秋期 応用情報技術者試験 午後 問4「利用者認証」、独立行政法人情報処理推進機構（IPA）。上部のヘッダ帯は本ツールで付加し、ページの切り分けは本ツールで行っています。
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-sc7-p7.png" alt="生成されたPDF 7ページ目（解答例）" width="560">
+</p>
+
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-sc7-p8.png" alt="生成されたPDF 8ページ目（採点講評）" width="560">
+</p>
+
+上の画像は、生成されたPDF1問分（全8ページ）の全文です。PDFファイル自体は [docs/sample/sample-sc7.pdf](docs/sample/sample-sc7.pdf) にも載せています。採点講評のページは他の問と同一ページに載っているため、他問の内容も映ります。サンプルに選んだ問題は、テキストの図表『この章のテーマに関連する過去問題』には掲載されていない問題です。
+
+出典：令和7年度秋期 情報処理安全確保支援士試験 午後 問1「コンサルティング業務で利用するSaaS」、独立行政法人情報処理推進機構（IPA）。上部のヘッダ帯は本ツールで付加し、ページの切り分けは本ツールで行っています。
 
 ### 発展的な使い方：物語形式に再構成する
 
@@ -65,7 +77,7 @@ output/records/ にある全PDFを1ファイルずつ、試験勉強用の読み
 - 各ファイルとも、書き終わったら文字数と禁止表現の残りを確認し、読み返して修正し、再確認してください
 ```
 
-この問題（問4）の物語全文は [docs/sample/story-002.md](docs/sample/story-002.md) に載せています。物語ファイル（`output/stories/`）は、bundler.py の標準出力ではありません。
+この問題（問1）の物語全文は [docs/sample/story-sc7.md](docs/sample/story-sc7.md) に載せています。物語ファイル（`output/stories/`）は、bundler.py の標準出力ではありません。
 
 ## インストール方法
 

@@ -18,13 +18,31 @@ IPA公式サイトの過去問PDFから、読みたい問題だけを1問ずつ�
 
 ### 出力は、ヘッダ付きの1問1冊PDFです
 
+問題冊子・解答例・採点講評から、指定した1問のページだけを切り分けて1つにまとめます。下に、生成されたPDFの全ページ（1問分・全5ページ）を省略せずに並べます。上部のヘッダ帯は本ツールで付加しています。
+
 <p align="center">
-  <img src="docs/images/output-pdf-017.png" alt="生成されたPDFの1ページ目冒頭" width="560">
+  <img src="docs/sample/pdf-pages/sample-002-p1.png" alt="生成されたPDF 1ページ目（問題）" width="560">
 </p>
 
-生成されたPDFの1ページ目の冒頭です（上部のヘッダ帯は本ツールで付加しています）。問題冊子・解答例・採点講評から、指定した1問のページだけを切り分けて1つにまとめます。
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-002-p2.png" alt="生成されたPDF 2ページ目（問題）" width="560">
+</p>
 
-出典：令和3年度秋期 情報処理安全確保支援士試験 午後II 問1「協力会社とのファイルの受渡し」、独立行政法人情報処理推進機構（IPA）。画像は1ページ目の冒頭部分のみ掲載しています。
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-002-p3.png" alt="生成されたPDF 3ページ目（問題）" width="560">
+</p>
+
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-002-p4.png" alt="生成されたPDF 4ページ目（解答例）" width="560">
+</p>
+
+<p align="center">
+  <img src="docs/sample/pdf-pages/sample-002-p5.png" alt="生成されたPDF 5ページ目（採点講評）" width="560">
+</p>
+
+PDFファイル自体は [docs/sample/sample-002.pdf](docs/sample/sample-002.pdf) です。解答例と採点講評のページは他の問と同一ページに載っているため、他問の内容も映ります。
+
+出典：平成21年度秋期 応用情報技術者試験 午後 問4「利用者認証」、独立行政法人情報処理推進機構（IPA）。上部のヘッダ帯は本ツールで付加し、ページの切り分けは本ツールで行っています。
 
 ```text
 output/
@@ -48,7 +66,7 @@ flowchart TD
   D --> E["サイトを改ざん"]
 ```
 
-このような物語形式のファイル（`output/stories/`）は、bundler.py の標準出力ではありません。PDFを取り出したあとに書き直すことで作る、勉強用の読み物です。
+このような物語形式のファイル（`output/stories/`）は、bundler.py の標準出力ではありません。PDFを取り出したあとに書き直すことで作る、勉強用の読み物です。上のPDF（問4）の物語全文は [docs/sample/story-002.md](docs/sample/story-002.md) に載せています。
 
 ## 使い始め方（3ステップ）
 
